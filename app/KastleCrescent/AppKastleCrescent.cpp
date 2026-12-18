@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: MIT
+#include "AppKastleCrescent.hpp"
+
+#include "apps/FxWizard/cc.hpp"
+#include "common/core/Kastle2.hpp"
+#include "common/utils.hpp"
+#include "pico/time.h"
+
+namespace kastle2
+{
+
+namespace
+{
+alignas(4) uint8_t g_pool[kc::Beady::kBufBytes]; // shared audio memory pool
+
+inline float pot01(int32_t v) { return static_cast<float>(constrain(v, POT_MIN, POT_MAX)) / static_cast<float>(POT_MAX); }
+inline uint32_t now_ms() { return to_ms_since_boot(get_absolute_time()); }
+} // namespace
+
+void AppKastleCrescent::Init()
+{
+    inited_ = false;
+
+    Kastle2::base.SetFeatureEnabled(Base::Feature::AUDIO_CHAIN, false);
+    Kastle2::base.SetLfoModDefaultSelectionEnabled();
+    Kastle2::base.SetLfoModSelectionEnabled(false, LfoMod::Destination::MODE_1, LfoMod::Destination::MODE_2,
+                                            LfoMod::Destination::MODE_3, LfoMod::Destination::MODE_5,
+                                            LfoMod::Destination::MODE_6);
+    Kastle2::base.GetFakeBlinker().SetEnabled(true);
+    Kastle2::base.GetFakeBlinker().SetTempoThreshold(30);
+    Kastle2::base.GetFakeBlinker().SetLfoThreshold(q31(0.05f));
+
+    using L = Hardware::Layer;
+    using HP = Hardware::Pot;
+    auto mk = [](HP pot, L layer, int32_t init, uint8_t midi, bool deadzone = false, bool freeze = false) {
+        return FancyPot::Create({.pot = pot, .layer = layer, .initial_value = init, .midi_cc = midi,
+                                 .deadzone = deadzone, .freeze = freeze});
+    };
+    pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::TIME_MOD, true);
+    pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_2, L::NORMAL, POT_HALF, cc::FEEDBACK_MOD, true);
+    pots_[static_cast<size_t>(Pot::AMOUNT)] = mk(HP::POT_4, L::NORMAL, POT_HALF, cc::AMOUNT);
+    pots_[static_cast<size_t>(Pot::TIME)] = mk(HP::POT_5, L::NORMAL, POT_HALF, cc::TIME, false, true);
+    pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF / 2, cc::FEEDBACK);
+    pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_2, L::SHIFT, POT_HALF, cc::STEREO, true, true);
+    pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::SHIFT, POT_MAX, cc::AMOUNT_MOD);
+    pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_6, L::SHIFT, POT_HALF, cc::FILTER);
+    pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::SHIFT_MODE, POT_MIN, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::SHIFT_MODE, POT_HALF, FancyPot::NO_MIDI);
+    for (auto &pot : pots_)
+        pot->Init(AUDIO_LOOP_RATE);
+
+    // Restore effect + per-effect shade
+    uint8_t v = 0;
+    if (Kastle2::memory.Read8(kMemEffect, &v) && v < static_cast<uint8_t>(Effect::COUNT))
+        effect_ = static_cast<Effect>(v);
+    for (size_t e = 0; e < shades_.size(); ++e)
+    {
+        uint8_t s = 0;
+        shades_[e] = (Kastle2::memory.Read8(kMemShade0 + e, &s) && s < kEffects[e].shades) ? s : 0;
+    }
+    shade_ = shades_[static_cast<size_t>(effect_)];
+
+    beady_.Init(g_pool, SAMPLE_RATE);
+    prev_layer_ = Kastle2::hw.GetLayer();
+    inited_ = true;
+}
+
+FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t size)
+{
+    if (!inited_)
+    {
+        for (size_t i = 0; i < 2 * size; ++i)
+            output[i] = 0;
+        return;
+    }
+    for (auto &pot : pots_)
+        pot->Process();
+
+    if (Kastle2::base.GetClock().IsNowTrigger())
+    {
+        clock_trigger_ = true;
+        beady_.ClockTick();
+    }
+    if (Kastle2::base.GetClock().GetCurrentTicks() == 6) // ~5 ms after the clock: S&H of PITCH_2
+        time_sh_trigger_ = true;
+    if (reset_detect_.Process(Kastle2::hw.GetResetIn()))
+        beady_.Clear();
+    bool trig = Kastle2::hw.GetTriggerIn();
+    freeze_gate_ = trig;
+    beady_.SetFreeze(trig);
+
+    // De-interleave, process, mix
+    static int16_t il[AUDIO_BUFFER_SIZE], ir[AUDIO_BUFFER_SIZE], ol[AUDIO_BUFFER_SIZE], orr[AUDIO_BUFFER_SIZE];
+    for (size_t i = 0; i < size; ++i)
+    {
+        il[i] = input[2 * i];
+        ir[i] = input[2 * i + 1];
+    }
+    beady_.ApplyPending();
+    beady_.Process(il, ir, ol, orr, size);
+    const int32_t w = dry_wet_q15_;
+    const int32_t d = 32767 - w;
+    for (size_t i = 0; i < size; ++i)
+    {
+        output[2 * i] = static_cast<q15_t>((il[i] * d + ol[i] * w) >> 15);
+        output[2 * i + 1] = static_cast<q15_t>((ir[i] * d + orr[i] * w) >> 15);
+    }
+}
+
+void AppKastleCrescent::UiLoop()
+{
+    for (auto &pot : pots_)
+        pot->ReadValue();
+    Kastle2::codec.SetZeroCrossUpdate(Kastle2::base.GetInputEnvelopeFollower().GetEnvelope() > q15(0.05f));
+
+    const uint32_t now = now_ms();
+    const Hardware::Layer layer = Kastle2::hw.GetLayer();
+
+    // ---- Gestures (docs/UI.md §2) ----
+    if (layer != prev_layer_)
+    {
+        using L = Hardware::Layer;
+        if (prev_layer_ == L::NORMAL && layer == L::MODE)
+        {
+            tap_armed_ = true; // MODE pressed alone
+            tap_t0_ = now;
+            SnapshotPots();
+            moved_ = false;
+        }
+        else if (prev_layer_ == L::MODE && layer == L::NORMAL)
+        {
+            if (tap_armed_ && !moved_ && now - tap_t0_ < kTapMaxMs)
+                SelectShade(static_cast<uint8_t>((shades_[static_cast<size_t>(effect_)] + 1) % ShadeCount()));
+            tap_armed_ = false;
+        }
+        if (layer == L::SHIFT_MODE && !combo_active_)
+        {
+            combo_active_ = true;
+            combo_from_shift_ = Kastle2::base.IsShiftModeFromShift();
+            combo_t0_ = now;
+            tap_armed_ = false;
+            SnapshotPots();
+            moved_ = false;
+        }
+        else if (prev_layer_ == L::SHIFT_MODE && layer != L::SHIFT_MODE && combo_active_)
+        {
+            combo_active_ = false;
+            const uint32_t held = now - combo_t0_;
+            if (!moved_ && layer != L::SETTINGS)
+            {
+                if (held >= kEffectHoldMs && held < kSettingsHoldMs)
+                    NextEffect();
+                else if (!combo_from_shift_ && layer == L::MODE && held < kTapMaxMs)
+                {
+                    const uint8_t n = ShadeCount();
+                    SelectShade(static_cast<uint8_t>((shades_[static_cast<size_t>(effect_)] + n - 1) % n));
+                }
+            }
+        }
+        prev_layer_ = layer;
+    }
+    if ((layer == Hardware::Layer::MODE || layer == Hardware::Layer::SHIFT_MODE) && !moved_ && PotsMoved())
+        moved_ = true;
+
+    // ---- MODE CV: offsets the selected shade (with hysteresis) ----
+    {
+        const int32_t n = ShadeCount();
+        const int32_t step = ADC_5V / n;
+        const int32_t cv = constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V);
+        const int32_t centre = cv_shade_off_ * step + step / 2;
+        if (static_cast<int32_t>(diff(cv, centre)) > step / 2 + step / 8)
+            cv_shade_off_ = constrain(cv / step, 0, n - 1);
+        const uint8_t eff = static_cast<uint8_t>((shades_[static_cast<size_t>(effect_)] + cv_shade_off_) % n);
+        if (eff != shade_)
+            shade_ = eff;
+    }
+
+    // ---- Modulation (FX Wizard semantics) ----
+    if (time_sh_trigger_)
+    {
+        time_sh_trigger_ = false;
+        cv_step_ = Kastle2::hw.GetAnalogValue(CV_STEP);
+    }
+    clock_trigger_ = false;
+
+    int32_t time = P(Pot::TIME)->GetValue();
+    const int32_t time_mod = P(Pot::TIME_MOD)->GetValue();
+    time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FREE), time_mod);
+    time += apply_pot_mod_attenuvert(cv_step_, time_mod);
+
+    int32_t feedback = P(Pot::FEEDBACK)->GetValue();
+    feedback += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FEEDBACK), P(Pot::FEEDBACK_MOD)->GetValue());
+
+    int32_t amount = P(Pot::AMOUNT)->GetValue();
+    amount += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_AMOUNT),
+                                       Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::AMOUNT_MOD)));
+
+    const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X));
+    const int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y));
+    dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
+    // TODO(reverb): P(Pot::REVERB) drives the global one-knob reverb once it is ported.
+
+    // ---- Effect controls ----
+    kc::Beady::Controls c;
+    c.time = pot01(time);
+    c.feedback = pot01(feedback);
+    c.density = pot01(amount);
+    c.shape = pot01(x);
+    c.random = pot01(y) * 2.0f - 1.0f;
+    c.quality = shade_;
+    c.beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
+    beady_.SetControls(c); // dropped if the audio thread hasn't consumed the previous one: retried next loop
+
+    UpdateLeds(now);
+}
+
+void AppKastleCrescent::SelectShade(uint8_t shade)
+{
+    const size_t e = static_cast<size_t>(effect_);
+    shades_[e] = shade;
+    Kastle2::memory.QueueUpdate8(static_cast<uint16_t>(kMemShade0 + e), shade);
+    flash_count_ = static_cast<uint8_t>(shade + 1);
+    flash_t0_ = now_ms();
+}
+
+void AppKastleCrescent::NextEffect()
+{
+    effect_ = static_cast<Effect>((static_cast<uint8_t>(effect_) + 1) % static_cast<uint8_t>(Effect::COUNT));
+    Kastle2::memory.QueueUpdate8(kMemEffect, static_cast<uint8_t>(effect_));
+    cv_shade_off_ = 0;
+    flash_count_ = 0;
+    flash_until_ = now_ms() + 600; // effect change: bright hue flash
+}
+
+void AppKastleCrescent::SnapshotPots()
+{
+    for (size_t i = 0; i < pot_snap_.size(); ++i)
+        pot_snap_[i] = Kastle2::hw.GetRawPotValue(static_cast<Hardware::Pot>(i));
+}
+
+bool AppKastleCrescent::PotsMoved()
+{
+    for (size_t i = 0; i < pot_snap_.size(); ++i)
+        if (static_cast<int32_t>(diff(Kastle2::hw.GetRawPotValue(static_cast<Hardware::Pot>(i)), pot_snap_[i])) > kPotMovedThreshold)
+            return true;
+    return false;
+}
+
+void AppKastleCrescent::UpdateLeds(uint32_t now)
+{
+    const Hardware::Layer layer = Kastle2::hw.GetLayer();
+    const bool combo = layer == Hardware::Layer::SHIFT_MODE;
+    if (layer != Hardware::Layer::NORMAL && layer != Hardware::Layer::MODE && !combo)
+        return; // Base owns the LEDs in SHIFT / SETTINGS
+    uint32_t color = kEffects[static_cast<size_t>(effect_)].colors[shade_];
+
+    if (combo)
+    {
+        const uint32_t held = now - combo_t0_;
+        if (!moved_ && held >= kEffectHoldMs && held < kSettingsHoldMs)
+            color = ((now / 80) & 1) ? color : 0; // armed: release to change effect
+    }
+    else if (now < flash_until_)
+    {
+        color = ((now / 100) & 1) ? 0xFFFFFF : color;
+    }
+    else if (flash_count_ > 0)
+    {
+        // flash the (1-based) shade number: 150 ms off / 200 ms on per count, after a 150 ms gap
+        const uint32_t t = now - flash_t0_;
+        if (t < 150 + flash_count_ * 350u)
+        {
+            if (t >= 150 && ((t - 150) % 350) < 150)
+                color = 0;
+        }
+        else
+            flash_count_ = 0;
+    }
+
+    if (freeze_gate_)
+        trig_blink_until_ = now + 30;
+    if (now < trig_blink_until_)
+        color = WS2812::ApplyBrightness(color, 128);
+
+    Kastle2::hw.SetLed(Hardware::Led::LED_1, color);
+    Kastle2::hw.SetLed(Hardware::Led::LED_2, color);
+}
+
+void AppKastleCrescent::MemoryInitialization()
+{
+    Kastle2::memory.Write8(kMemEffect, 0);
+    for (size_t e = 0; e < static_cast<size_t>(Effect::COUNT); ++e)
+        Kastle2::memory.Write8(static_cast<uint16_t>(kMemShade0 + e), 0);
+}
+
+void AppKastleCrescent::MidiCallback(midi::Message *msg)
+{
+    for (auto &pot : pots_)
+        pot->MidiCallback(msg);
+}
+
+} // namespace kastle2

@@ -1,0 +1,3 @@
+[submodule "vendor/kastle2"]
+	path = vendor/kastle2
+	url = https://github.com/bastl-instruments/kastle2.git

@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// Kastle Crescent — Crescent (FM-1) effects for Bastl Kastle 2 / Citadel. See docs/UI.md.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+#include "common/controls/FancyPot.hpp"
+#include "common/core/App.hpp"
+#include "common/core/Hardware.hpp"
+#include "common/core/Kastle2.hpp"
+#include "common/dsp/utility/EdgeDetector.hpp"
+#include "common/fastcode.hpp"
+#include "common/peripherals/WS2812.hpp"
+
+// Hot DSP code runs from RAM (.time_critical.* is copied to SRAM by the linker script; unique section per function)
+#define KC_FASTCODE __attribute__((section(".time_critical.kc_beady"), noinline))
+#include "apps/KastleCrescent/dsp/beady.hpp"
+
+namespace kastle2
+{
+
+class AppKastleCrescent : public virtual App
+{
+public:
+    /// Effects in UI order (SHIFT+MODE 2 s cycles through the implemented ones).
+    enum class Effect : uint8_t
+    {
+        BEADY,
+        COUNT
+    };
+
+    struct EffectInfo
+    {
+        const char *name;
+        uint8_t shades;
+        std::array<uint32_t, 8> colors; ///< one colour per shade (shades of the effect colour)
+    };
+
+    static inline const EffectInfo kEffects[static_cast<size_t>(Effect::COUNT)] = {
+        // Beady (orange): COLD (pale), SUNNY (golden), TAPE (orange), SCORCH (red-orange)
+        {"BEADY", 4, {0xFFC080, 0xFFB000, 0xFF7000, 0xFF2800, 0, 0, 0, 0}},
+    };
+
+    void Init() override;
+    void DeInit() override {}
+    void AudioLoop(q15_t *input, q15_t *output, size_t size) override;
+    void UiLoop() override;
+    void MemoryInitialization() override;
+    void MidiCallback(midi::Message *msg) override;
+    uint8_t GetId() override { return 0x4B; } // 'K', community app ID range
+
+private:
+    enum class Pot
+    {
+        TIME_MOD,     // NORMAL P1
+        FEEDBACK_MOD, // NORMAL P2
+        AMOUNT,       // NORMAL P4
+        TIME,         // NORMAL P5
+        FEEDBACK,     // NORMAL P6
+        Y,            // SHIFT P2
+        AMOUNT_MOD,   // SHIFT P4
+        X,            // SHIFT P6
+        REVERB,       // SHIFT+MODE P2
+        DRY_WET,      // SHIFT+MODE P6
+        COUNT
+    };
+
+    static constexpr Hardware::AnalogInput CV_FREE = Hardware::AnalogInput::PITCH_1;
+    static constexpr Hardware::AnalogInput CV_STEP = Hardware::AnalogInput::PITCH_2;
+    static constexpr Hardware::AnalogInput CV_AMOUNT = Hardware::AnalogInput::PARAM_3;
+    static constexpr Hardware::AnalogInput CV_FEEDBACK = Hardware::AnalogInput::PARAM_1;
+    static constexpr Hardware::AnalogInput CV_MODE = Hardware::AnalogInput::MODE;
+
+    // EEPROM layout (app space)
+    static constexpr uint16_t kMemEffect = Memory::ADDR_APP_SPACE + 0;
+    static constexpr uint16_t kMemShade0 = Memory::ADDR_APP_SPACE + 1; // + effect index
+
+    // Gestures (ms)
+    static constexpr uint32_t kTapMaxMs = 1500;
+    static constexpr uint32_t kEffectHoldMs = 2000;
+    static constexpr uint32_t kSettingsHoldMs = 5000;
+    static constexpr int32_t kPotMovedThreshold = 120;
+
+    void SelectShade(uint8_t shade);
+    void NextEffect();
+    void SnapshotPots();
+    bool PotsMoved();
+    void UpdateLeds(uint32_t now);
+    uint8_t ShadeCount() const { return kEffects[static_cast<size_t>(effect_)].shades; }
+
+    bool inited_ = false;
+    std::array<std::unique_ptr<FancyPot>, static_cast<size_t>(Pot::COUNT)> pots_;
+    FancyPot *P(Pot p) { return pots_[static_cast<size_t>(p)].get(); }
+
+    // DSP
+    kc::Beady beady_;
+    kc::Beady::Controls beady_ctl_;
+    bool beady_ctl_pending_ = false;
+    volatile int32_t dry_wet_q15_ = 16384;
+    volatile bool clock_trigger_ = false;
+    volatile bool time_sh_trigger_ = false;
+    volatile bool reset_trigger_ = false;
+    volatile bool freeze_gate_ = false;
+    EdgeDetector reset_detect_ = EdgeDetector(EdgeDetector::Type::RISING);
+
+    // UI state
+    Effect effect_ = Effect::BEADY;
+    std::array<uint8_t, static_cast<size_t>(Effect::COUNT)> shades_{};
+    uint8_t shade_ = 0;       ///< effective shade (selected + MODE CV offset)
+    int32_t cv_shade_off_ = 0;
+    int32_t cv_step_ = 0;
+    Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
+    bool tap_armed_ = false;
+    uint32_t tap_t0_ = 0;
+    bool combo_active_ = false;
+    bool combo_from_shift_ = false;
+    uint32_t combo_t0_ = 0;
+    bool moved_ = false;
+    std::array<int32_t, 7> pot_snap_{};
+    uint32_t flash_until_ = 0;    ///< shade number flashing
+    uint8_t flash_count_ = 0;
+    uint32_t flash_t0_ = 0;
+    uint32_t trig_blink_until_ = 0;
+};
+
+} // namespace kastle2

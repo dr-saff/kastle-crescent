@@ -1,0 +1,122 @@
+diff -ruN a/code/src/common/core/Base.cpp b/code/src/common/core/Base.cpp
+--- a/code/src/common/core/Base.cpp	2026-12-18 00:43:29.186758199 +0000
++++ b/code/src/common/core/Base.cpp	2026-12-18 00:43:46.291965259 +0000
+@@ -473,7 +473,8 @@
+     lfo_pulse_value_ = lfo_.GetSquareOut();
+ 
+     // Tap tempo
+-    bool tap_state = Kastle2::hw.GetLayer() == Hardware::Layer::SHIFT &&
++    bool tap_state = (Kastle2::hw.GetLayer() == Hardware::Layer::SHIFT ||
++                      (Kastle2::hw.GetLayer() == Hardware::Layer::SHIFT_MODE && shift_mode_from_shift_)) &&
+                      Kastle2::hw.GetRawButtonState(Hardware::Button::MODE);
+ 
+     // Set external sync
+@@ -821,6 +822,11 @@
+ 
+     case Hardware::Layer::SHIFT:
+ 
++        if (Kastle2::hw.JustPressed(Hardware::Button::MODE))
++        {
++            shift_mode_from_shift_ = true;
++            Kastle2::hw.ChangeLayer(Hardware::Layer::SHIFT_MODE);
++        }
+         if (Kastle2::hw.JustReleased(Hardware::Button::SHIFT))
+         {
+             Kastle2::hw.ChangeLayer(Hardware::Layer::NORMAL);
+@@ -837,6 +843,11 @@
+         break;
+ 
+     case Hardware::Layer::MODE:
++        if (Kastle2::hw.JustPressed(Hardware::Button::SHIFT))
++        {
++            shift_mode_from_shift_ = false;
++            Kastle2::hw.ChangeLayer(Hardware::Layer::SHIFT_MODE);
++        }
+         if (Kastle2::hw.JustReleased(Hardware::Button::MODE))
+         {
+             Kastle2::hw.ChangeLayer(Hardware::Layer::NORMAL);
+@@ -847,6 +858,26 @@
+         }
+         break;
+ 
++    case Hardware::Layer::SHIFT_MODE:
++        // Kastle Crescent: Shift + Mode pot layer. Releasing one button returns to the layer of the one still held.
++        if (settings_toggle)
++        {
++            Kastle2::hw.ChangeLayer(Hardware::Layer::SETTINGS);
++        }
++        else if (!Kastle2::hw.Pressed(Hardware::Button::SHIFT) && !Kastle2::hw.Pressed(Hardware::Button::MODE))
++        {
++            Kastle2::hw.ChangeLayer(Hardware::Layer::NORMAL);
++        }
++        else if (Kastle2::hw.JustReleased(Hardware::Button::MODE))
++        {
++            Kastle2::hw.ChangeLayer(Hardware::Layer::SHIFT);
++        }
++        else if (Kastle2::hw.JustReleased(Hardware::Button::SHIFT))
++        {
++            Kastle2::hw.ChangeLayer(Hardware::Layer::MODE);
++        }
++        break;
++
+     case Hardware::Layer::SETTINGS:
+         if (settings_toggle)
+         {
+@@ -1116,7 +1147,7 @@
+         sequencer_.SetSwing(static_cast<float>(swing_value) / static_cast<float>(POT_MAX));
+     }
+ 
+-    leds_should_be_off_ = shift_and_mode_pressed_count_ > 1000;
++    leds_should_be_off_ = shift_and_mode_pressed_count_ > s2alr(4); // Kastle Crescent: dark just before settings (5 s)
+ 
+     if (Kastle2::hw.HasLedsJustUpdated())
+     {
+diff -ruN a/code/src/common/core/Base.hpp b/code/src/common/core/Base.hpp
+--- a/code/src/common/core/Base.hpp	2026-12-18 00:43:59.197718055 +0000
++++ b/code/src/common/core/Base.hpp	2026-12-18 00:43:59.464697467 +0000
+@@ -208,6 +208,14 @@
+      * @brief Returns previous layer
+      * @return Hardware::Layer Previous layer
+      */
++    /**
++     * @brief Kastle Crescent: whether the current/last SHIFT_MODE layer was entered with Shift pressed first.
++     */
++    inline bool IsShiftModeFromShift() const
++    {
++        return shift_mode_from_shift_;
++    }
++
+     inline Hardware::Layer GetPrevLayer() const
+     {
+         return prev_layer_;
+@@ -442,6 +450,7 @@
+     bool settings_toggled_ = false;
+     bool leds_should_be_off_ = false;
+     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
++    bool shift_mode_from_shift_ = false; ///< Kastle Crescent: SHIFT_MODE layer entered with Shift pressed first
+     size_t layer_timer_ = kShiftShortPressTicks;
+     size_t prev_layer_timer_ = 0;
+ 
+diff -ruN a/code/src/common/core/Hardware.hpp b/code/src/common/core/Hardware.hpp
+--- a/code/src/common/core/Hardware.hpp	2026-12-18 00:43:29.172714580 +0000
++++ b/code/src/common/core/Hardware.hpp	2026-12-18 00:43:46.291561455 +0000
+@@ -212,6 +212,7 @@
+         SETTINGS, ///< When both Shift and Mode are held for a while
+         SETTINGS_SHIFT, ///< When in settings and Shift is held
+         SETTINGS_MODE,  ///< When in settings and Mode is held
++        SHIFT_MODE,     ///< Kastle Crescent: Shift and Mode both held (pot layer for REVERB / DRY-WET)
+         COUNT
+     };
+ 
+diff -ruN a/code/src/common/core/Kastle2_parameters.hpp b/code/src/common/core/Kastle2_parameters.hpp
+--- a/code/src/common/core/Kastle2_parameters.hpp	2026-12-18 00:43:29.200459876 +0000
++++ b/code/src/common/core/Kastle2_parameters.hpp	2026-12-18 00:43:46.291267268 +0000
+@@ -170,7 +170,7 @@
+ static constexpr bool kBaseSyncThru = true;
+ 
+ // To enter Advanced Settings
+-static constexpr size_t kBaseTicksEnterSettings = s2alr(2); // 2 seconds
++static constexpr size_t kBaseTicksEnterSettings = s2alr(5); // 5 seconds (Kastle Crescent: 2 s hold changes the effect)
+ 
+ // To clear memory
+ static constexpr size_t kBaseTicksClearMemory = s2alr(10); // 10 seconds

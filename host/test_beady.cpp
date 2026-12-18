@@ -1,0 +1,247 @@
+// Host tests for dsp/beady.hpp. Build: scripts/host_test.sh
+#include "../dsp/beady.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+static int g_fail = 0;
+#define CHECK(c, ...)                                     \
+    do                                                    \
+    {                                                     \
+        if (!(c))                                         \
+        {                                                 \
+            std::printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            std::printf(__VA_ARGS__);                     \
+            std::printf("\n");                            \
+            ++g_fail;                                     \
+        }                                                 \
+    } while (0)
+
+static constexpr float kSr = 44000.0f;
+static constexpr size_t kBlock = 32;
+alignas(4) static uint8_t g_mem[kc::Beady::kBufBytes];
+
+struct Stats
+{
+    double rms = 0, dc = 0;
+    int peak = 0;
+    size_t n = 0;
+};
+
+// Renders `frames` frames; input generator f(i) -> q15. Returns stats over the last `measure` frames.
+template <class F>
+static Stats Run(kc::Beady &b, size_t frames, F f, size_t measure, std::vector<int16_t> *rec = nullptr,
+                 int clock_every = 0, size_t frame0 = 0)
+{
+    Stats s;
+    int16_t il[kBlock], ir[kBlock], ol[kBlock], orr[kBlock];
+    for (size_t pos = 0; pos < frames; pos += kBlock)
+    {
+        for (size_t i = 0; i < kBlock; ++i)
+            il[i] = ir[i] = f(frame0 + pos + i);
+        if (clock_every && ((pos / kBlock) % clock_every) == 0)
+            b.ClockTick();
+        b.ApplyPending();
+        b.Process(il, ir, ol, orr, kBlock);
+        for (size_t i = 0; i < kBlock; ++i)
+        {
+            if (rec)
+            {
+                rec->push_back(ol[i]);
+                rec->push_back(orr[i]);
+            }
+            if (pos + i >= frames - measure)
+            {
+                s.rms += (double)ol[i] * ol[i] + (double)orr[i] * orr[i];
+                s.dc += ol[i] + orr[i];
+                int a = std::abs(ol[i]) > std::abs(orr[i]) ? std::abs(ol[i]) : std::abs(orr[i]);
+                s.peak = a > s.peak ? a : s.peak;
+                ++s.n;
+            }
+        }
+    }
+    s.rms = std::sqrt(s.rms / (2.0 * s.n));
+    s.dc /= 2.0 * s.n;
+    return s;
+}
+
+static int16_t Sine(size_t i) { return (int16_t)(12000.0 * std::sin(2.0 * M_PI * 220.0 * i / kSr)); }
+static int16_t Silence(size_t) { return 0; }
+static int16_t Noise(size_t i)
+{
+    uint32_t x = (uint32_t)i * 2654435761u;
+    x ^= x >> 15;
+    return (int16_t)((int32_t)(x & 0xFFFF) - 32768) / 3;
+}
+
+static void Set(kc::Beady &b, const kc::Beady::Controls &c)
+{
+    // emulate the UI loop retrying until consumed
+    for (int i = 0; i < 4 && !b.SetControls(c); ++i)
+        b.ApplyPending();
+}
+
+static void WriteWav(const char *path, const std::vector<int16_t> &st)
+{
+    FILE *f = std::fopen(path, "wb");
+    if (!f)
+        return;
+    uint32_t data = (uint32_t)st.size() * 2, sr = (uint32_t)kSr, br = sr * 4;
+    auto w32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto w16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f), w32(36 + data), std::fwrite("WAVEfmt ", 1, 8, f), w32(16), w16(1), w16(2), w32(sr),
+        w32(br), w16(4), w16(16), std::fwrite("data", 1, 4, f), w32(data);
+    std::fwrite(st.data(), 2, st.size(), f);
+    std::fclose(f);
+}
+
+int main(int argc, char **)
+{
+    const bool wav = argc > 1;
+    static kc::Beady b;
+    b.Init(g_mem, kSr);
+    const char *qn[4] = {"COLD", "SUNNY", "TAPE", "SCORCH"};
+
+    // 1. silence in -> silence out
+    {
+        kc::Beady::Controls c;
+        c.feedback = 0.8f;
+        Set(b, c);
+        Stats s = Run(b, 44000, Silence, 22000);
+        CHECK(s.peak == 0, "silence peak %d", s.peak);
+    }
+
+    // 2. each quality: capacity, sine in -> bounded non-zero wet, no DC
+    for (uint8_t q = 0; q < 4; ++q)
+    {
+        kc::Beady::Controls c;
+        c.quality = q;
+        c.density = 0.8f;
+        c.feedback = 0.5f;
+        Set(b, c);
+        std::vector<int16_t> rec;
+        Stats s = Run(b, 88000, Sine, 44000, wav ? &rec : nullptr);
+        uint32_t want = q == 3 ? 131072u : 65536u;
+        CHECK(b.quality() == q && b.Capacity() == want, "q%d cap %u", q, b.Capacity());
+        CHECK(s.rms > 300.0, "%s rms %.1f", qn[q], s.rms);
+        CHECK(s.peak <= 32767, "%s peak", qn[q]);
+        CHECK(std::fabs(s.dc) < 400.0, "%s dc %.1f", qn[q], s.dc);
+        std::printf("  %-6s rms %7.1f peak %5d dc %6.1f grains %d\n", qn[q], s.rms, s.peak, s.dc, b.ActiveGrains());
+        if (wav)
+        {
+            char p[64];
+            std::snprintf(p, sizeof p, "beady_%s.wav", qn[q]);
+            WriteWav(p, rec);
+        }
+    }
+
+    // 3. max feedback + loud noise: stays bounded, doesn't run away to a stuck rail
+    for (uint8_t q = 0; q < 4; ++q)
+    {
+        kc::Beady::Controls c;
+        c.quality = q;
+        c.feedback = 1.0f;
+        c.density = 1.0f;
+        c.random = 1.0f;
+        Set(b, c);
+        Run(b, 44000, Noise, 1000);
+        Stats s = Run(b, 88000, Silence, 44000);
+        CHECK(std::fabs(s.dc) < 2000.0, "%s fb runaway dc %.1f", qn[q], s.dc);
+        CHECK(s.rms < 20000.0, "%s fb runaway rms %.1f", qn[q], s.rms);
+    }
+
+    // 4. Clear() zeros the output (after the incremental clear finishes)
+    {
+        kc::Beady::Controls c;
+        c.feedback = 0.9f;
+        Set(b, c);
+        Run(b, 22000, Sine, 100);
+        b.Clear();
+        CHECK(b.Clearing(), "clearing flag");
+        Stats s = Run(b, 44000, Silence, 44000);
+        CHECK(s.peak == 0, "after clear peak %d", s.peak);
+        CHECK(!b.Clearing(), "clear done");
+    }
+
+    // 5. delay mode: impulse returns at beat * division
+    {
+        kc::Beady::Controls c;
+        c.time = 0.85f + 0.15f * (5.5f / 8.0f);  // division index 5 = 1 beat
+        c.beat_s = 0.25f;
+        c.density = 0.5f;  // no ratio, no spread
+        c.shape = 0.0f;    // tap envelope off
+        c.random = 0.0f;
+        c.feedback = 0.0f;
+        Set(b, c);
+        Run(b, 44000, Silence, 100);  // let the crossfade + delay smoothing settle
+        CHECK(b.DelayXfade() == 32767, "xfade %d", b.DelayXfade());
+        std::vector<int16_t> rec;
+        Run(b, 22000, [](size_t i) { return (int16_t)(i < 32 ? 20000 : 0); }, 100, &rec);
+        size_t best = 0;
+        int bv = 0;
+        for (size_t i = 0; i < rec.size() / 2; ++i)
+            if (std::abs(rec[2 * i]) > bv)
+                bv = std::abs(rec[2 * i]), best = i;
+        CHECK(std::labs((long)best - 11000) < 64 && bv > 5000, "delay peak at %zu (%d), want 11000", best, bv);
+        std::printf("  delay peak at %zu (want ~11000) amp %d\n", best, bv);
+    }
+
+    // 6. freeze: buffer stops recording; frozen delay loops what was there
+    {
+        kc::Beady::Controls c;
+        c.time = 0.95f;
+        c.beat_s = 0.1f;
+        Set(b, c);
+        Run(b, 22000, Sine, 100);
+        b.SetFreeze(true);
+        Stats s = Run(b, 44000, Silence, 22000);
+        CHECK(s.rms > 1000.0, "frozen delay rms %.1f", s.rms);
+        b.SetFreeze(false);
+        Stats s2 = Run(b, 88000, Silence, 22000);
+        CHECK(s2.rms < 50.0, "unfrozen decays rms %.1f", s2.rms);
+    }
+
+    // 7. clock-seeded grains at noon density
+    {
+        kc::Beady::Controls c;
+        c.density = 0.5f;
+        c.time = 0.2f;
+        Set(b, c);
+        Run(b, 44000, Sine, 100);
+        Stats none = Run(b, 22000, Sine, 22000, nullptr, 0, 44000);
+        Stats clk = Run(b, 22000, Sine, 22000, nullptr, 100, 66000);
+        CHECK(clk.rms > 200.0 && clk.rms > none.rms * 2.0, "clock grains %.1f vs %.1f", clk.rms, none.rms);
+    }
+
+    // 8. pending handoff: second SetControls before ApplyPending is rejected
+    {
+        kc::Beady::Controls c;
+        CHECK(b.SetControls(c), "first set");
+        CHECK(!b.SetControls(c), "second set rejected");
+        b.ApplyPending();
+        CHECK(b.SetControls(c), "set after apply");
+        b.ApplyPending();
+    }
+
+    // 9. sweep every control randomly while running noise (sanitizer coverage)
+    {
+        uint32_t r = 1;
+        auto rf = [&]() { r = r * 1664525u + 1013904223u; return (float)(r >> 8) / 16777216.0f; };
+        for (int k = 0; k < 400; ++k)
+        {
+            kc::Beady::Controls c;
+            c.time = rf(), c.feedback = rf(), c.density = rf(), c.shape = rf(), c.random = rf() * 2 - 1;
+            c.quality = (uint8_t)(k / 100);
+            c.beat_s = 0.05f + rf() * 2.0f;
+            b.SetFreeze(rf() < 0.2f);
+            Set(b, c);
+            Run(b, 2048, Noise, 32, nullptr, 8, (size_t)k * 2048);
+        }
+        b.SetFreeze(false);
+    }
+
+    std::printf(g_fail ? "beady: %d FAILED\n" : "beady: all tests passed\n", g_fail);
+    return g_fail ? 1 : 0;
+}

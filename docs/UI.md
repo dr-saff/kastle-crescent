@@ -69,15 +69,15 @@ lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry 
 | MODE + POT_7 | SWING (unchanged) | [D] |
 | SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[D]** |
 | SHIFT + MODE held 10 s | Clear memory (unchanged) | [D] |
-| MODE held **3 s** alone | MIDI learn (Base, moved from 1 s so a slow "MODE then SHIFT" for previous shade doesn't start learning) | **[D]** |
+| MODE held alone | No action (Base MIDI learn only runs inside the SETTINGS layers, so no change was needed) | **[D]** |
 
 The **press order** tells "previous shade" (MODE first, then SHIFT) apart from tap tempo (SHIFT first,
 then MODE).
 
 Implementation notes (from the SDK source): FX Wizard's short-press window is `kModeShortPressUnder` = 1.5 s;
-Base enters settings at `kBaseTicksEnterSettings` = 2 s and starts MIDI learn after 1 s on MODE. A
+Base enters settings at `kBaseTicksEnterSettings` = 2 s (MIDI learn lives inside SETTINGS). A
 **SHIFT+MODE pot layer doesn't exist** in Base (holding both stays in the SHIFT layer), so we need a small patch
-to `Base::LayersHandling` that adds a `SHIFT_MODE` layer, moves settings to 5 s and MIDI learn to 3 s. That patch
+to `Base::LayersHandling` that adds a `SHIFT_MODE` layer and moves settings to 5 s ([patches/0001-shift-mode-layer.patch](../patches/0001-shift-mode-layer.patch)). That patch
 is kept as a patch file applied to the vendored SDK.
 
 **MODE CV input [P]:** selects the shade within the current effect (in FX Wizard it selects the mode). This works well
@@ -108,8 +108,14 @@ Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pu
 ### Beady — orange
 - **TIME + SIZE macro:** forward grains get longer as TIME increases, and **fully CW crossfades into delay mode**,
   as on Crescent (SIZE ≥ 97 %). Reverse grains (Crescent's SIZE < 33 %) are dropped.
-- **DENSITY:** CCW = regular, CW = random. Crescent's noon `NOTE` seeding becomes "grains seeded from TRIG"
-  when TRIG is patched and Freeze is off **[P]**.
+- **DENSITY:** CCW = regular, CW = random. Crescent's noon `NOTE` seeding becomes **one grain per Kastle clock tick**
+  (TEMPO / clock input) at the noon detent **[D, v0.1]** — TRIG stays dedicated to freeze (the Kastle can't detect
+  whether TRIG is patched).
+- **Delay mode (TIME ≥ 85 %)**: tempo-synced, the top of TIME steps through 1/8, 1/4, 3/8, 1/2, 3/4, 1, 1.5, 2 beats
+  of the Kastle clock. DENSITY then gives clock-division ratios (CCW) or L/R time spread (CW), X = tap envelope,
+  Y = tone (CCW dark) + time/pitch drift (CW). Freeze in delay mode loops the last delay period.
+- Changing shade clears the buffer (~25 ms of silence).
+- Reverse grains only appear through RANDOM (Y) scatter.
 - **Shades = recording quality:** COLD (44 kHz 16-bit), SUNNY (33 kHz 12-bit), TAPE (22 kHz 16-bit soft-clip),
   SCORCH (22 kHz µ-law + wow/flutter). The lower-rate qualities cost less CPU and give longer buffers.
 - Dropped: PITCH (0 st).
