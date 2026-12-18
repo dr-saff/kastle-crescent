@@ -324,6 +324,34 @@ int main(int argc, char **)
         CHECK(s.rms > 500.0, "reverse grains rms %.1f", s.rms);
     }
 
+    // 6c. delay mode is click-free at every quality, with and without the Y drift (two crossfaded heads): the
+    // second difference of a delayed 220 Hz sine stays small (was ~15000 with the drift, ~1800 on the lo-fi
+    // qualities, whose heads read a buffer written every 4/3 or 2 samples)
+    for (uint8_t q = 0; q < 4; ++q)
+        for (float rnd : {0.0f, 0.6f})
+        {
+            kc::Beady::Controls c;
+            c.time = 0.95f;
+            c.feedback = 0.6f;
+            c.shape = 0.0f;
+            c.random = rnd;
+            c.quality = q;
+            c.beat_s = 0.5f;
+            Set(b, c);
+            b.ApplyPending();
+            Run(b, 44000, Silence, 1);  // shade change: let the buffer clear
+            std::vector<int16_t> rec;
+            Run(b, 4 * 44000, Sine, 1, &rec);
+            int worst = 0;
+            for (size_t i = 2 * 88000 + 4; i < rec.size(); i += 2)
+            {
+                const int d2 = std::abs(rec[i] - 2 * rec[i - 2] + rec[i - 4]);
+                worst = d2 > worst ? d2 : worst;
+            }
+            CHECK(worst < (q == kc::Beady::SCORCH ? 1000 : 300), "delay mode q%d Y %.1f: step %d", q, rnd, worst);
+            std::printf("  delay mode q%d Y %+.1f: max 2nd diff %d\n", q, rnd, worst);
+        }
+
     // 7. clock-seeded grains at noon density
     {
         kc::Beady::Controls c;

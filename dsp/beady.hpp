@@ -242,7 +242,9 @@ public:
         p.tap_inv_1mpw = (int32_t)(32767.0f / (1.0f - tap_pw));
         p.tap_depth_q15 = (int32_t)(clamp_f((p.shape - 0.12f) * 1.15f, 0.0f, 1.0f) * 32767.0f);
         // Random (Y): one bipolar knob drives the 4 Beads attenurandomizers (pitch scatter scaled down)
-        const float r = clamp_f(c.random, -1.0f, 1.0f);
+        // noon dead zone (+-3 %) so pot jitter around noon can't toggle the delay-mode drift on and off
+        float r = clamp_f(c.random, -1.0f, 1.0f);
+        r = r > 0.03f ? (r - 0.03f) / 0.97f : (r < -0.03f ? (r + 0.03f) / 0.97f : 0.0f);
         p.rnd[0] = r;
         p.rnd[1] = r;
         p.rnd[2] = r * 0.25f;
@@ -252,6 +254,7 @@ public:
         p.tone_c_q12 = (int32_t)((0.05f + 0.95f * bw * bw) * 4096.0f);
         p.drift_t = r > 0.0f ? r : 0.0f;
         p.drift_p = r > 0.0f ? r * 0.25f : 0.0f;
+        p.drift_on = r > 0.0f;
         pending_ = p;
         std::atomic_signal_fence(std::memory_order_release);  // pending_ is complete before the flag is seen
         pending_dirty_ = true;
@@ -294,6 +297,7 @@ public:
         const int32_t maxb_q12 = (cap - 6) << 12;
         const bool ulaw = q_ == SCORCH;
         const int32_t tgt_d = p_.delay_mode ? 32767 : 0;
+        const int32_t rscale_q12 = (int32_t)(RateScale(q_) * 4096.0f);
         const int32_t win_b = (int32_t)(2646.0f * 44000.0f / 44100.0f * RateScale(q_));  // pitch window (buffer samp)
         bool clock_now = clock_tick_;
         clock_tick_ = false;
@@ -355,6 +359,22 @@ public:
                 wrote_ = freeze_ ? false : Write(fb_in);
             }
             const uint32_t wp_q12 = wp_ << 12;
+            // lower-rate qualities write the buffer every 4/3 or 2 output samples: the delay heads read at the
+            // write position plus the time elapsed since the last write (a fixed head on wp_ alone would step,
+            // i.e. a zero-order hold at the buffer rate, heard as grit / aliasing)
+            uint32_t wp_rd_q12;
+            if (q_ == SUNNY)
+            {
+                // writes at cycle phases 0, 2, 3 (times 0, 1 1/3, 2 2/3): a uniform 0.75-sample read step
+                static const int32_t kSunnyOfs[4] = {-4096, -1024, -2048, -3072};
+                wp_rd_q12 = wp_q12 + (uint32_t)kSunnyOfs[phase3_ & 3];
+            }
+            else
+            {
+                since_w_ = wrote_ ? 0 : (since_w_ < 4 ? since_w_ + 1 : 4);
+                const int32_t w_frac = since_w_ * rscale_q12;
+                wp_rd_q12 = wp_q12 + (uint32_t)(w_frac > 4095 ? 4095 : w_frac);
+            }
 
             // Granular <-> delay crossfade (~90 ms)
             if (delay_xfade_ != tgt_d)
@@ -435,7 +455,7 @@ public:
             // --- Delay path (TIME in the delay zone) ---
             if (delay_xfade_ > 32)
             {
-                const int32_t tgt_back = p_.drift_t > 0.0f ? drift_back_q12_ : p_.target_back_q12;
+                const int32_t tgt_back = p_.drift_on ? drift_back_q12_ : p_.target_back_q12;
                 bd_back_ += (tgt_back - bd_back_) >> 11;
                 int32_t dl, dr;
                 // Frozen: the write head stops, so the read heads loop over the last delay period instead
@@ -451,25 +471,28 @@ public:
                     frz_ofs_ = 0;
                 int32_t bl = bd_back_ - floop + wow_off_q12_;
                 int32_t br = (int32_t)(((int64_t)bd_back_ * p_.r_scale_q15) >> 15) - floop + wow_off_q12_;
-                if (head_inc_ == 0)
+                if (!p_.drift_on)
                 {
-                    dl = ReadQ12(wp_q12 - (uint32_t)clamp_i(bl, 2 << 12, maxb_q12), ulaw, mask);
-                    dr = ReadQ12(wp_q12 - (uint32_t)clamp_i(br, 2 << 12, maxb_q12), ulaw, mask);
+                    dl = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(bl, 2 << 12, maxb_q12), ulaw, mask);
+                    dr = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(br, 2 << 12, maxb_q12), ulaw, mask);
                 }
                 else
                 {
-                    // two crossfaded heads (pitch random walk)
+                    // two crossfaded heads (pitch random walk); used whenever the drift is on (Y CW), even while the
+                    // walk passes through 0 st, so the read position never jumps between one and two heads.
+                    // Each head's weight is 0 when its offset wraps: w0 peaks (32767) when ph1 wraps, and vice versa.
                     uint32_t ph0 = head_ph_ & 0xFFFF;
                     uint32_t ph1 = (ph0 + 32768) & 0xFFFF;
                     head_ph_ = (head_ph_ + (uint32_t)head_inc_) & 0xFFFF;
-                    int32_t w0 = ph0 < 32768 ? (int32_t)(ph0 >> 1) : (int32_t)((65535 - ph0) >> 1);  // q15 triangle
-                    int32_t w1 = 32767 - w0;
+                    int32_t w0 = ph0 < 32768 ? (int32_t)ph0 : (int32_t)(65535 - ph0);  // q15 triangle, 0 at ph0 wrap
+                    w0 = w0 > 32767 ? 32767 : w0;
+                    int32_t w1 = 32767 - w0;                                           // 0 at ph1 wrap
                     int32_t o0 = (int32_t)(((int64_t)ph0 * win_b) >> 4);  // ph (Q16) * win (samples) -> Q12
                     int32_t o1 = (int32_t)(((int64_t)ph1 * win_b) >> 4);
-                    int32_t a0 = ReadQ12(wp_q12 - (uint32_t)clamp_i(bl + o0, 2 << 12, maxb_q12), ulaw, mask);
-                    int32_t a1 = ReadQ12(wp_q12 - (uint32_t)clamp_i(bl + o1, 2 << 12, maxb_q12), ulaw, mask);
-                    int32_t b0 = ReadQ12(wp_q12 - (uint32_t)clamp_i(br + o0, 2 << 12, maxb_q12), ulaw, mask);
-                    int32_t b1 = ReadQ12(wp_q12 - (uint32_t)clamp_i(br + o1, 2 << 12, maxb_q12), ulaw, mask);
+                    int32_t a0 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(bl + o0, 2 << 12, maxb_q12), ulaw, mask);
+                    int32_t a1 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(bl + o1, 2 << 12, maxb_q12), ulaw, mask);
+                    int32_t b0 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(br + o0, 2 << 12, maxb_q12), ulaw, mask);
+                    int32_t b1 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(br + o1, 2 << 12, maxb_q12), ulaw, mask);
                     dl = (a0 * w0 + a1 * w1) >> 15;
                     dr = (b0 * w0 + b1 * w1) >> 15;
                 }
@@ -564,6 +587,7 @@ private:
         float pitch_st = 0.0f, pitch_ratio = 1.0f;
         float rnd[4] = {0, 0, 0, 0};
         float drift_t = 0.0f, drift_p = 0.0f;  // delay-mode random walk depths (Y CW)
+        bool drift_on = false;                  // drift_t > 0 (no per-sample float compare)
         int32_t spawn_period = 0;
         int32_t target_back_q12 = 4 << 12;
         int32_t r_scale_q15 = 32767;
@@ -619,7 +643,7 @@ private:
         return 0.015f * std::exp2(norm * 6.1f);
     }
 
-    void Spawn()
+    KC_FASTCODE void Spawn()
     {
         using namespace beady_detail;
         int pick = -1;
@@ -783,9 +807,17 @@ private:
         int32_t x;
         if (q_ == SUNNY)
         {
+            // 33 kHz = 3 samples per 4, evenly spaced (times 0, 1 1/3, 2 2/3 of the cycle, linearly interpolated):
+            // keeping 3 of every 4 input samples as-is would record with timing jitter
             phase3_ = (phase3_ + 1) & 3;
-            if (phase3_ == 3)
+            const int32_t prev = sunny_prev_;
+            sunny_prev_ = in;
+            if (phase3_ == 1)
                 return false;
+            if (phase3_ == 2)
+                in = prev + (in - prev) / 3;
+            else if (phase3_ == 3)
+                in = prev + ((in - prev) * 2) / 3;
             x = soft_clip_q15(in);
             buf_[wp_] = (int16_t)(x & ~15);
         }
@@ -814,7 +846,7 @@ private:
     }
 
     // Delay-mode random walks of time and pitch (Crescent fx_bd_rw_step), every 16 samples.
-    void UpdateDelayWalk()
+    KC_FASTCODE void UpdateDelayWalk()
     {
         using namespace beady_detail;
         // Drift only on Y CW (CCW is the tone filter in delay mode): +-15 % time, +-3 st pitch random walks
@@ -825,7 +857,7 @@ private:
         float rscale = RateScale(q_);
         float win_b = 2646.0f * 44000.0f / 44100.0f * rscale;
         float p_eff = rw_p != 0.0f ? std::exp2(clamp_f(rw_p * 12.0f, -24.0f, 24.0f) / 12.0f) : 1.0f;
-        head_inc_ = std::fabs(p_eff - 1.0f) < 0.003f ? 0 : (int32_t)((1.0f - p_eff) * rscale / win_b * 65536.0f);
+        head_inc_ = (int32_t)((1.0f - p_eff) * rscale / win_b * 65536.0f);
         float period = (float)bd_back_ / 4096.0f / rscale;
         if (period < 882.0f)
             period = 882.0f;
@@ -864,6 +896,8 @@ private:
     int32_t gain_ = 32767, gain_tgt_ = 32767;
     int32_t next_spawn_ = 0;
     uint8_t phase3_ = 0, half_ = 0;
+    int32_t since_w_ = 0;  // output samples since the last buffer write
+    int32_t sunny_prev_ = 0;
     int32_t delay_xfade_ = 0;
     int32_t bd_back_ = 4 << 12;
     int32_t drift_back_q12_ = 4 << 12;
