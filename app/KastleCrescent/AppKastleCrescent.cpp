@@ -106,7 +106,14 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         return;
     }
     std::atomic_signal_fence(std::memory_order_acquire);
-    if (audio_effect_ == Effect::DRYADS || audio_effect_ == Effect::TRYADS)
+    if (audio_effect_ == Effect::BARK)
+    {
+        if (reset)
+            bark_.Clear();
+        bark_.ApplyPending();
+        bark_.Process(il, ir, ol, orr, size);
+    }
+    else if (audio_effect_ == Effect::DRYADS || audio_effect_ == Effect::TRYADS)
     {
         if (audio_effect_ == Effect::DRYADS)
             RunCoupled(*dryads_, trig_edge, reset, il, ir, ol, orr, size);
@@ -249,7 +256,18 @@ void AppKastleCrescent::UiLoop()
     // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
     const float note =
         48.0f + 12.0f * static_cast<float>(Kastle2::hw.GetAnalogValue(CV_FREE)) / static_cast<float>(ADC_1V);
-    if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
+    if (effect_ == Effect::BARK)
+    {
+        kc::Bark::Controls c;
+        c.rate = pot01(time);       // RATE (sample-rate reducer, off at CCW)
+        c.bias = pot01(feedback);   // BIAS (FOLD on DRYAD)
+        c.drive = pot01(amount);    // DRIVE (BITS on BITCRUSH)
+        c.tone = pot01(x);          // TONE (LP <- flat -> HP)
+        c.spread = pot01(y);        // SPREAD (L/R bias opposition)
+        c.mode = shade_;
+        bark_.SetControls(c);
+    }
+    else if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
     {
         kc::Dryads::Controls c; // same layout for both
         c.ratio = pot01(time);      // RATIO
@@ -324,7 +342,9 @@ void AppKastleCrescent::StartEffect(Effect e)
     // shared pool can be re-initialised here. Init() zeroes the pool (~0.3 ms) and builds the engine's tables.
     switching_ = true;
     std::atomic_signal_fence(std::memory_order_seq_cst);
-    if (e == Effect::DRYADS)
+    if (e == Effect::BARK)
+        bark_.Init(SAMPLE_RATE);
+    else if (e == Effect::DRYADS)
     {
         dryads_ = new (g_pool) kc::Dryads();
         dryads_->Init(SAMPLE_RATE);

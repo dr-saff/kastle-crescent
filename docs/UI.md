@@ -168,6 +168,12 @@ Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped
 - AMOUNT = DRIVE (BITCRUSH: BITS). LEVEL is replaced by automatic gain compensation.
 - X = TONE (bipolar LP ← flat → HP). **[D]**
 - Y = SPREAD: amount of L/R opposing bias (Crescent's BIAS is already stereo-opposed; this separates depth from spread).
+- **Implementation notes (M6, `dsp/bark.hpp`):** integer shapers (tanh LUT, fold, tri, shred, quantiser, DRYAD
+  triode+fold with input sag). The rate reducer is a sample & hold in front of the shaper, the TONE LP after it.
+  Automatic gain compensation: a ~35 ms follower sets the wet level to the input level, capped at unity (never
+  boosts). BITCRUSH: FEEDBACK = a bias that shifts the quantiser grid (the quantised offset is subtracted, so
+  silence stays silent). SPREAD 1 = Crescent's opposed stereo bias, 0 = the same bias on both channels.
+  A DC blocker (~7 Hz) follows, since asymmetric curves make DC. RESET clears the filter states.
 
 ### Sap — purple
 | Shade | TIME | FEEDBACK | AMOUNT | X |

@@ -22,6 +22,7 @@
 #include "apps/KastleCrescent/dsp/cloudy.hpp"
 #include "apps/KastleCrescent/dsp/ringy.hpp"
 #include "apps/KastleCrescent/dsp/coupled.hpp"
+#include "apps/KastleCrescent/dsp/bark.hpp"
 
 namespace kastle2
 {
@@ -37,6 +38,7 @@ public:
         RINGY,
         DRYADS,
         TRYADS,
+        BARK,
         COUNT
     };
 
@@ -59,6 +61,8 @@ public:
                         0x50E050, 0x90FF90, 0x20B020, 0x70FF00, 0x00E070, 0x40C040}},
         {"TRYADS", 17, {0x00FFC0, 0x40FFE0, 0x00E0A0, 0x80FFF0, 0x00C0C0, 0x20FFB0, 0x60E0E0, 0x00FFE8, 0x00B090,
                         0x40FFC8, 0x90FFE0, 0x00D0B0, 0x30C0A0, 0x00FFD8, 0x70F0D0, 0x00A0A0, 0x50FFF0}},
+        // Bark (brown, shown as dim amber / red-orange): S-CURVE HARD FOLD TRI SHRED CRUSH DRYAD
+        {"BARK", 7, {0x803000, 0x902000, 0x704010, 0xA02800, 0x602808, 0x501800, 0x704000}},
     };
 
     void Init() override;
@@ -129,6 +133,7 @@ private:
     kc::Beady beady_;
     kc::Cloudy cloudy_;
     kc::Ringy ringy_;
+    kc::Bark bark_;
     kc::Dryads *dryads_ = nullptr; ///< placement-constructed in g_pool while active
     kc::Tryads *tryads_ = nullptr;
     volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs
