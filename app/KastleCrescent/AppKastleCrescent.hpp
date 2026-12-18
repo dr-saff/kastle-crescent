@@ -93,9 +93,10 @@ private:
 
     static constexpr Hardware::AnalogInput CV_FREE = Hardware::AnalogInput::PITCH_1;
     static constexpr Hardware::AnalogInput CV_STEP = Hardware::AnalogInput::PITCH_2;
-    static constexpr Hardware::AnalogInput CV_AMOUNT = Hardware::AnalogInput::PARAM_3;
-    static constexpr Hardware::AnalogInput CV_FEEDBACK = Hardware::AnalogInput::PARAM_1;
-    static constexpr Hardware::AnalogInput CV_MODE = Hardware::AnalogInput::MODE;
+    static constexpr Hardware::AnalogInput CV_AMOUNT = Hardware::AnalogInput::PARAM_3;  // -> AMOUNT
+    static constexpr Hardware::AnalogInput CV_X = Hardware::AnalogInput::PARAM_1;       // FEEDBACK jack -> X (POT_2)
+    static constexpr Hardware::AnalogInput CV_TIME = Hardware::AnalogInput::MODE;       // MODE jack -> TIME (POT_5)
+    static constexpr Hardware::AnalogInput CV_FB = Hardware::AnalogInput::RESET;        // RESET jack -> FEEDBACK
 
     // EEPROM layout (app space)
     static constexpr uint16_t kMemEffect = Memory::ADDR_APP_SPACE + 0;
@@ -158,7 +159,6 @@ private:
     Effect effect_ = Effect::BEADY;
     std::array<uint8_t, static_cast<size_t>(Effect::COUNT)> shades_{};
     uint8_t shade_ = 0;       ///< effective shade (selected + MODE CV offset)
-    int32_t cv_shade_off_ = 0;
     int32_t cv_step_ = 0;
     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
     bool tap_armed_ = false;

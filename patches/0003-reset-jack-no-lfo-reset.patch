@@ -1,0 +1,12 @@
+--- a/code/src/common/core/Base.cpp	2026-12-18 16:18:02
++++ b/code/src/common/core/Base.cpp	2026-12-18 16:18:02
+@@ -455,7 +455,8 @@
+     }
+ 
+     // Received Reset, jump to middle of phase
+-    bool reset = Kastle2::hw.GetResetIn();
++    // Kastle Crescent: the RESET jack is a CV input (FEEDBACK), so it must not reset the LFO
++    bool reset = false;
+     if (reset && !prev_reset_)
+     {
+         lfo_.SetPhase(Q31_ZERO);

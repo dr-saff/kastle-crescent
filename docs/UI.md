@@ -9,9 +9,10 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 2. **Every effect uses the same 5 + 3 + 2 controls.** Five effect parameters (TIME, FEEDBACK, AMOUNT, X, Y), all on
    the NORMAL layer; three attenuverters (for TIME, FEEDBACK, AMOUNT), each on **SHIFT + the knob it modulates**;
    and two global controls on MODE (REVERB, DRY/WET). **[D, revamp]**
-   Only TIME, FEEDBACK and AMOUNT have CV inputs, so anything worth patching goes there; X and Y are set-and-forget
-   (reachable by the LFO-MOD mapping only). The panel prints of POT_1 / POT_2 (TIME MOD / FEEDBACK MOD) and the
-   SHIFT prints FILTER / STEREO no longer match: see the table.
+   **Every effect knob takes the CV jack next to it [D]:** PITCH_1 + PITCH_2 → Y (POT_1), the FEEDBACK jack → X
+   (POT_2), AMOUNT → AMOUNT (POT_4), the **MODE jack → TIME** (POT_5), the **RESET jack → FEEDBACK** (POT_6). TIME,
+   FEEDBACK and AMOUNT CV go through their attenuverters (SHIFT + the knob); X and Y take their CV at unity (0–5 V =
+   the knob's whole range). The panel prints of the jacks and of POT_1 / POT_2 no longer match: see the table.
 3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
    smoothly (modes, body materials, recording quality). Anything continuous goes on a knob.
 4. **No reverb effect.** A Clouds/Beads-style one-knob reverb follows every effect.
@@ -23,12 +24,12 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 
 | Pot (label) | NORMAL | SHIFT | MODE (held) |
 |---|---|---|---|
-| POT_1 (TIME MOD) | **Y**: effect parameter, "stereo / spread / random" family | INPUT GAIN (unchanged) | — (free) |
-| POT_2 (FEEDBACK MOD) | **X**: effect parameter, "tone / colour" family | OUTPUT GAIN (moved from SHIFT + POT_5; SDK patch 0002) | **REVERB** (one knob) |
+| POT_1 (TIME MOD) | **Y**: effect parameter, "stereo / spread / random" family; CV: PITCH_1 + PITCH_2 (S&H at the clock), unity | INPUT GAIN (unchanged) | — (free) |
+| POT_2 (FEEDBACK MOD) | **X**: effect parameter, "tone / colour" family; CV: FEEDBACK jack (PARAM_1), unity | OUTPUT GAIN (moved from SHIFT + POT_5; SDK patch 0002) | **REVERB** (one knob) |
 | POT_3 (LFO MOD) | LFO MOD | RHYTHM | — (free) |
-| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter, AMOUNT CV) | **PITCH / TUNE** (±24 st, noon detent): Beady, Cloudy (GRANULAR, STRETCH), Dryads, Tryads |
-| POT_5 (TIME) | **TIME**: effect parameter | **TIME MOD** (attenuverter, PITCH_1 / PITCH_2 S&H) | **SIZE** (Beady, independent of TIME) / **BODY / Z** (Dryads, Tryads: continuous body morph) |
-| POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **FEEDBACK MOD** (attenuverter, FEEDBACK CV) | **DRY/WET** |
+| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter for the AMOUNT jack) | **PITCH / TUNE** (±24 st, noon detent): Beady, Cloudy (GRANULAR, STRETCH), Dryads, Tryads |
+| POT_5 (TIME) | **TIME**: effect parameter | **TIME MOD** (attenuverter for the MODE jack) | **SIZE** (Beady, independent of TIME) / **BODY / Z** (Dryads, Tryads: continuous body morph) |
+| POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **FEEDBACK MOD** (attenuverter for the RESET jack) | **DRY/WET** |
 | POT_7 (LFO) | LFO | TEMPO | — (free) |
 
 MODE + POT_7 = SWING (unchanged).
@@ -43,7 +44,7 @@ prints since the revamp).
 |---|---|---|---|---|---|---|---|
 | **Beady** (orange) | TIME (how far back); top 15 % = delay mode. SIZE = MODE+TIME, PITCH = MODE+AMOUNT | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
 | **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY × HI-FI/LO-FI (6) | Freeze |
-| **Ringy** (gold) | DAMPING | POSITION | STRUCTURE | BRIGHTNESS | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
+| **Ringy** (gold) | DAMPING | POSITION | STRUCTURE | BRIGHTNESS | TUNE (±24 st; PITCH_1 + PITCH_2 add 1 V/oct) | MODAL only (1 shade) | Strum |
 | **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | none: BODY morph over 15 pairs on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
 | **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | none: BODY morph over 17 triples on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
 | **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — (unused) |
@@ -112,8 +113,8 @@ Base enters settings at `kBaseTicksEnterSettings` = 2 s (MIDI learn lives inside
 to `Base::LayersHandling` that adds a `SHIFT_MODE` layer and moves settings to 5 s ([patches/0001-shift-mode-layer.patch](../patches/0001-shift-mode-layer.patch)). That patch
 is kept as a patch file applied to the vendored SDK.
 
-**MODE CV input [P]:** selects the shade within the current effect (in FX Wizard it selects the mode). This works well
-for stepping through Dryad/Tryad bodies with the LFO.
+**MODE jack [D, revamp]:** it is TIME's CV input (through TIME MOD). Shades and the Dryads/Tryads BODY are set from
+the panel only. The RESET jack is FEEDBACK's CV input; SDK patch 0003 stops it resetting the LFO.
 
 ## 4. LEDs and colours
 
@@ -184,28 +185,28 @@ hard to tell apart; the LED 2/3 number flash identifies the shade.
 
 ### Ringy — gold (MODAL only)
 DAMPING / POSITION / STRUCTURE; X = BRIGHTNESS, Y = TUNE. POSITION is on FEEDBACK so it has a CV input (Rings has
-CV on POSITION); BRIGHTNESS takes the tone slot. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
+CV on POSITION); BRIGHTNESS takes the tone slot. PITCH_1 + PITCH_2 (Y's jacks) = 1 V/oct pitch (C3 when unpatched).
+TRIG = strum. Polyphony 1.
 - **Implementation notes (M4, `dsp/ringy.hpp`):** 16 modes (Rings: up to 64), partials kept below fs/4 so high notes
   have fewer modes; Q capped at 20 000 (longest ring ~1 min). Odd modes → left, even → right (Rings' out/aux).
-  On Ringy PITCH_1 is the pitch input, so it no longer modulates TIME (the PITCH_2 stepped S&H still does).
-  RESET also drops a strum still in the excitation filter. Estimated ~35–40 % of one core (not yet measured).
+  (RESET used to damp the resonator; the RESET jack is now FEEDBACK's CV.) Estimated ~35–40 % of one core (not yet measured).
 
 ### Dryads — green / Tryads — turquoise (separate effects)
 - **No shades:** the body materials are on **Z = MODE + TIME**, Crescent's continuous MORPH over Dryads' 15 pairs
-  and Tryads' 17 triples of WOOD/SKIN/METAL/REED/TWIN-T; the MODE CV adds to Z. Between two sets the material
+  and Tryads' 17 triples of WOOD/SKIN/METAL/REED/TWIN-T. Between two sets the material
   weights interpolate (reed blends in a half-length read; a body between TWIN-T and a waveguide material runs both
   models and crossfades), so turning Z never re-strikes the bodies. Some positions cross a mode-locking jump (as on
   Crescent). CPU: Tryads' worst case is near the top of Z (TWIN-T crossfades, ~79 % emulated).
 - TIME = RATIO, FEEDBACK = DRIVE, AMOUNT = COUPLE, X = FILTER, Y = CYCLE amount (pluck → sustain → vactrol → chaos).
-- PITCH_1 + **TUNE (MODE + AMOUNT, ±24 st)** = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
+- Body A pitch = C3 + **TUNE (MODE + AMOUNT, ±24 st)**; the PITCH jacks modulate Y (CYCLE), not the pitch. TRIG = cycle burst (gate high = freeze/sustain).
 - **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, fixed-point per
   sample (waveguides with Q16 fractional length, TWIN-T as a TPT SVF with Q23 states), the vactrol sag governors and
   smoothing in float once per 48-sample block. Levels track Crescent's float reference within a few percent.
   Materials are discrete per shade, so the morph between stops is gone (the old 0..1 MORPH stops become shades).
   TRIG edge = a ~12 ms noise strike into every body (the burst that starts a cycle without input); gate held =
-  CYCLE raised to at least 0.9. RESET silences the bodies. As in Crescent, from COUPLE ~0.15 up the bodies sustain
+  CYCLE raised to at least 0.9. As in Crescent, from COUPLE ~0.15 up the bodies sustain
   each other after a single hit, and above ~0.5 thermal noise starts them on its own. The engines live in the shared
-  pool (no extra RAM). PITCH_1 is the pitch input here too, so it doesn't modulate RATIO.
+  pool (no extra RAM).
 
 ### Bark — brown
 Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped.** All 7 drive modes become shades.
@@ -222,7 +223,7 @@ Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped
   Automatic gain compensation: a ~35 ms follower sets the wet level to the input level, capped at unity (never
   boosts). BITCRUSH: FEEDBACK = a bias that shifts the quantiser grid (the quantised offset is subtracted, so
   silence stays silent). SPREAD 1 = Crescent's opposed stereo bias, 0 = the same bias on both channels.
-  A DC blocker (~7 Hz) follows, since asymmetric curves make DC. RESET clears the filter states.
+  A DC blocker (~7 Hz) follows, since asymmetric curves make DC. 
 
 ### Sap — purple
 | Shade | TIME | FEEDBACK | AMOUNT | X |
@@ -248,12 +249,10 @@ The trigger input's default meaning is **freeze** (gate high = frozen). Some eff
 - **Freeze on Delay** = infinite repeat: feedback is locked at 100 % with no loss and the input is muted. Lift the gate and the
   repeats decay normally again.
 - **Strum** (Ringy): a trigger *plucks* the resonator. Rings excites its modes with an internal impulse, so
-  it rings at the PITCH_1 pitch even without input audio (like Rings' STRUM jack).
+  it rings at its pitch (TUNE + the PITCH jacks) even without input audio (like Rings' STRUM jack).
 - **Cycle burst** (Dryads/Tryads): kicks the vactrol feedback cycle; holding the gate sustains it.
 - **Hold** (Sap): freezes the internal modulators (LFO phase / chaos state), so the sweep stops where it is.
-- **RESET input = buffer clear [D]:** a trigger instantly erases the delay/grain memory (Beady, Cloudy, Delay) so all
-  echoes stop at once. On the resonators (Ringy, Dryads, Tryads) it damps all ringing. On Sap it resets the modulator phase.
-  RESET **also keeps its FX Wizard/Base role** (resetting the rungler/sequencer): one pulse does both. **[D]**
+- **RESET jack = FEEDBACK CV [D, revamp]:** it no longer clears buffers, damps resonators or resets the LFO.
 - Bark: TRIG is unused (nothing to freeze). **[D]**
 
 ## 7. Persistence

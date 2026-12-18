@@ -107,7 +107,7 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         clock_trigger_ = true;
     if (Kastle2::base.GetClock().GetCurrentTicks() == 6) // ~5 ms after the clock: S&H of PITCH_2
         time_sh_trigger_ = true;
-    const bool reset = reset_detect_.Process(Kastle2::hw.GetResetIn());
+    const bool reset = false;  // the RESET jack is FEEDBACK's CV input (docs/UI.md §2); RESET actions are unused
     const bool trig = Kastle2::hw.GetTriggerIn();
     const bool trig_edge = trig_detect_.Process(trig);
     freeze_gate_ = trig;
@@ -256,20 +256,12 @@ void AppKastleCrescent::UiLoop()
     if ((layer == Hardware::Layer::MODE || layer == Hardware::Layer::SHIFT_MODE) && !moved_ && PotsMoved())
         moved_ = true;
 
-    // ---- MODE CV: offsets the selected shade (with hysteresis) ----
-    {
-        const int32_t n = ShadeCount();
-        const int32_t step = ADC_5V / n;
-        const int32_t cv = constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V);
-        const int32_t centre = cv_shade_off_ * step + step / 2;
-        if (static_cast<int32_t>(diff(cv, centre)) > step / 2 + step / 8)
-            cv_shade_off_ = constrain(cv / step, 0, n - 1);
-        const uint8_t eff = static_cast<uint8_t>((shades_[static_cast<size_t>(effect_)] + cv_shade_off_) % n);
-        if (eff != shade_)
-            shade_ = eff;
-    }
+    shade_ = shades_[static_cast<size_t>(effect_)];  // (the MODE jack no longer offsets the shade)
 
-    // ---- Modulation (FX Wizard semantics) ----
+    // ---- Modulation: every knob takes the jack next to it (docs/UI.md §2) ----
+    //   TIME     <- MODE jack x TIME MOD          FEEDBACK <- RESET jack x FEEDBACK MOD
+    //   AMOUNT   <- AMOUNT jack x AMOUNT MOD      X        <- FEEDBACK (PARAM_1) jack, unity
+    //   Y        <- PITCH_1 + PITCH_2 (stepped S&H at the clock), unity; on Ringy (Y = TUNE) both are 1 V/oct
     if (time_sh_trigger_)
     {
         time_sh_trigger_ = false;
@@ -278,21 +270,20 @@ void AppKastleCrescent::UiLoop()
     clock_trigger_ = false;
 
     int32_t time = P(Pot::TIME)->GetValue();
-    const int32_t time_mod = P(Pot::TIME_MOD)->GetValue();
-    const bool pitched = effect_ == Effect::RINGY || effect_ == Effect::DRYADS || effect_ == Effect::TRYADS;
-    if (!pitched) // the resonators use PITCH_1 as their 1 V/oct pitch input instead
-        time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FREE), time_mod);
-    time += apply_pot_mod_attenuvert(cv_step_, time_mod);
+    time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_TIME), P(Pot::TIME_MOD)->GetValue());
 
     int32_t feedback = P(Pot::FEEDBACK)->GetValue();
-    feedback += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FEEDBACK), P(Pot::FEEDBACK_MOD)->GetValue());
+    feedback += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FB), P(Pot::FEEDBACK_MOD)->GetValue());
 
     int32_t amount = P(Pot::AMOUNT)->GetValue();
     amount += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_AMOUNT),
                                        Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::AMOUNT_MOD)));
 
-    const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X));
-    const int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y));
+    const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X)) + Kastle2::hw.GetAnalogValue(CV_X);
+    const int32_t cv_free = Kastle2::hw.GetAnalogValue(CV_FREE);
+    int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y));
+    if (effect_ != Effect::RINGY)  // Ringy: Y = TUNE, so the PITCH jacks go to its pitch at 1 V/oct instead
+        y += cv_free + cv_step_;
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
     reverb_.SetAmount(pot01(P(Pot::REVERB)->GetValue())); // retried next loop if the audio thread hasn't consumed it
 
@@ -302,8 +293,10 @@ void AppKastleCrescent::UiLoop()
     const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::MODE_AMOUNT)->GetValue()));
     const float mode_time = pot01(P(Pot::MODE_TIME)->GetValue());
     // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
+    // Ringy: PITCH_1 + PITCH_2 (S&H) at 1 V/oct around C3; Dryads / Tryads: C3 + TUNE (MODE + AMOUNT) only
     const float note =
-        48.0f + 12.0f * static_cast<float>(Kastle2::hw.GetAnalogValue(CV_FREE)) / static_cast<float>(ADC_1V);
+        effect_ == Effect::RINGY ? 48.0f + 12.0f * static_cast<float>(cv_free + cv_step_) / static_cast<float>(ADC_1V)
+                                 : 48.0f;
     if (effect_ == Effect::BARK)
     {
         kc::Bark::Controls c;
@@ -317,10 +310,8 @@ void AppKastleCrescent::UiLoop()
     }
     else if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
     {
-        // BODY (Z = MODE + TIME): continuous morph across the body sets (Crescent's MORPH), plus the MODE CV
-        const float body = constrain(mode_time + static_cast<float>(constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V)) /
-                                                     static_cast<float>(ADC_5V),
-                                     0.0f, 1.0f);
+        // BODY (Z = MODE + TIME): continuous morph across the body sets (Crescent's MORPH)
+        const float body = mode_time;
         kc::Dryads::Controls c; // same layout for both
         c.ratio = pot01(time);      // RATIO
         c.drive = pot01(feedback);  // DRIVE
@@ -328,7 +319,7 @@ void AppKastleCrescent::UiLoop()
         c.filter = pot01(x);        // FILTER (loop tilt)
         c.cycle = pot01(y);         // CYCLE
         c.morph = body;             // body materials (Z), continuous
-        c.note = note + pitch_st;   // Body A pitch: PITCH_1 + TUNE (MODE + AMOUNT)
+        c.note = note + pitch_st;   // Body A pitch: C3 + TUNE (MODE + AMOUNT)
         c.hold = freeze_gate_;      // TRIG gate high: sustain the cycle
         if (effect_ == Effect::DRYADS)
             dryads_->SetControls(c);
@@ -348,7 +339,7 @@ void AppKastleCrescent::UiLoop()
         c.structure = pot01(amount);  // STRUCTURE
         c.brightness = pot01(x);      // BRIGHTNESS (X = tone / colour)
         c.tune = pot01(y);            // TUNE (+-24 st, noon detent)
-        c.note = note;
+        c.note = note;                // PITCH_1 + PITCH_2, 1 V/oct
         ringy_.SetControls(c);
     }
     else if (effect_ == Effect::CLOUDY)
@@ -436,7 +427,6 @@ void AppKastleCrescent::NextEffect()
     shade_ = shades_[static_cast<size_t>(effect_)];
     StartEffect(effect_);
     Kastle2::memory.QueueUpdate8(kMemEffect, static_cast<uint8_t>(effect_));
-    cv_shade_off_ = 0;
     flash_count_ = 0;
     flash_until_ = now_ms() + 600; // effect change: bright hue flash
 }
