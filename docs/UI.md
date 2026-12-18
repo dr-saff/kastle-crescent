@@ -12,8 +12,8 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
    OUTPUT GAIN and TEMPO, which stay where every Kastle firmware has them. **[D, revamp 2]**
    **Every effect knob takes the CV jack next to it [D]:** PITCH_1 + PITCH_2 → Y (POT_1), the FEEDBACK jack → X
    (POT_2), AMOUNT → AMOUNT (POT_4), the **MODE jack → TIME** (POT_5), the **RESET jack → FEEDBACK** (POT_6), each
-   through its attenuverter (MODE + the knob). X MOD / Y MOD / AMOUNT MOD start fully CW (patching works at once),
-   TIME MOD / FEEDBACK MOD at noon (off). The panel prints of the jacks and of POT_1 / POT_2 no longer match.
+   through its attenuverter (MODE + the knob). All five MODs start at noon (off): modulation needs a cable
+   AND a turned MOD amount, and starts subtle. **[D]** The panel prints of the jacks and of POT_1 / POT_2 no longer match.
 3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
    smoothly (modes, body materials, recording quality). Anything continuous goes on a knob.
 4. **No reverb effect.** A Clouds/Beads-style one-knob reverb follows every effect.
@@ -73,7 +73,7 @@ Extra knobs: **SIZE** (Beady, MODE+POT_3) = **Zones** (Beads law): 0–33 % reve
 forward grains, 15 ms → ~1 s. **PITCH / TUNE** (SHIFT+AMOUNT) = **B**: ±24 st, noon detent with a ±1 st fine zone
 (Beady: grains only, not delay mode; Cloudy: GRANULAR and STRETCH, not LOOP DLY).
 
-Other knobs: **TIME MOD / FEEDBACK MOD / AMOUNT MOD** = **B** attenuverters (noon ±3 % = off, CW = positive, CCW =
+Other knobs: **X / Y / AMOUNT / TIME / FEEDBACK MOD** = **B** attenuverters (noon ±3 % = off, CW = positive, CCW =
 inverted). **REVERB** = **N**: lower half = send 0 → full (decay short), upper half = decay longer and diffusion
 denser. **DRY/WET** = **U** crossfade (noon = 50/50). **BODY** (Dryads/Tryads, MODE + POT_3) = **U**: continuous morph across 15 / 17 body sets (CW = later sets).
 
