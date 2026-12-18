@@ -139,7 +139,7 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         }
         wet_gain_ = 0;
         faded_out_ = true;
-        reverb_.Process(output, size); // keeps ringing across the switch
+        ReverbBlock(output, size); // keeps ringing across the switch
         return;
     }
     std::atomic_signal_fence(std::memory_order_acquire);
@@ -200,7 +200,52 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
     wet_gain_ = g;
     faded_out_ = g == 0 && g_tgt == 0;
     // global reverb after DRY/WET: fed by the dry and the wet signal (bypassed at 0)
-    reverb_.Process(output, size);
+    ReverbBlock(output, size);
+}
+
+// The global reverb runs on the otherwise idle second core, so it costs the audio core almost nothing: each block,
+// the wet signal computed from the previous block's mix is added (the tail is 1 block = ~1 ms late, the dry path is
+// not delayed) and this block's mix is handed over. Signalled through the SIO FIFO (nothing else uses it here).
+FASTCODE void AppKastleCrescent::ReverbBlock(q15_t *out, size_t size)
+{
+    if (rv_busy_)
+    {
+        while (!(sio_hw->fifo_st & SIO_FIFO_ST_VLD_BITS))
+        {
+        }
+        (void)sio_hw->fifo_rd;
+        rv_busy_ = false;
+    }
+    const int32_t duck = reverb_.Duck();
+    const size_t m = rv_n_ < size ? rv_n_ : size;
+    for (size_t i = 0; i < 2 * size; ++i)
+        rv_in_[i] = out[i];
+    if (duck != 0 || reverb_.Active())
+        for (size_t i = 0; i < 2 * m; ++i)
+            out[i] = static_cast<q15_t>(kc::Reverb::Mix(out[i], duck, rv_wet_[i]));
+    rv_n_ = size;
+    rv_busy_ = true;
+    while (!(sio_hw->fifo_st & SIO_FIFO_ST_RDY_BITS))
+    {
+    }
+    sio_hw->fifo_wr = static_cast<uint32_t>(size);
+    __sev();
+}
+
+FASTCODE void AppKastleCrescent::SecondCoreWorker()
+{
+    for (;;)
+    {
+        while (!(sio_hw->fifo_st & SIO_FIFO_ST_VLD_BITS))
+            __wfe();
+        const uint32_t n = sio_hw->fifo_rd;
+        reverb_.ProcessWet(rv_in_, rv_wet_, n);
+        while (!(sio_hw->fifo_st & SIO_FIFO_ST_RDY_BITS))
+        {
+        }
+        sio_hw->fifo_wr = n;
+        __sev();
+    }
 }
 
 void AppKastleCrescent::UiLoop()

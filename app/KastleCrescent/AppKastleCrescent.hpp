@@ -14,6 +14,8 @@
 #include "common/dsp/utility/EdgeDetector.hpp"
 #include "common/fastcode.hpp"
 #include "common/peripherals/WS2812.hpp"
+#include "hardware/structs/sio.h"
+#include "hardware/sync.h"
 
 // Hot DSP code runs from RAM (.time_critical.* is copied to SRAM by the linker script; unique section per function)
 #define KC_FASTCODE __attribute__((section(".time_critical.kc_dsp"), noinline))
@@ -69,6 +71,8 @@ public:
     void DeInit() override {}
     void AudioLoop(q15_t *input, q15_t *output, size_t size) override;
     void UiLoop() override;
+    /// Second core: runs the global reverb (wet only) one audio block behind the first core (main.cpp)
+    void SecondCoreWorker();
     void MemoryInitialization() override;
     void MidiCallback(midi::Message *msg) override;
     uint8_t GetId() override { return 0x4B; } // 'K', community app ID range
@@ -139,7 +143,12 @@ private:
     kc::Cloudy cloudy_;
     kc::Ringy ringy_;
     kc::Bark bark_;
-    kc::Reverb reverb_; ///< global, after DRY/WET
+    kc::Reverb reverb_; ///< global, after DRY/WET; runs on the second core (ReverbBlock / SecondCoreWorker)
+    void ReverbBlock(q15_t *out, size_t size);
+    alignas(4) q15_t rv_in_[2 * AUDIO_BUFFER_SIZE] = {};  ///< the mix handed to the second core
+    alignas(4) int32_t rv_wet_[2 * AUDIO_BUFFER_SIZE] = {}; ///< its wet output, added one block later
+    size_t rv_n_ = 0;                                       ///< frames in rv_wet_
+    bool rv_busy_ = false;                                  ///< a reverb job is running on the second core
     kc::Dryads *dryads_ = nullptr; ///< placement-constructed in g_pool while active
     kc::Tryads *tryads_ = nullptr;
     volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs

@@ -104,11 +104,33 @@ public:
     template <class T>
     KC_FASTCODE void Process(T *io, size_t n)
     {
+        Run<T, false>(io, nullptr, n);
+    }
+
+    /// Wet only, for running on the second core: reads the interleaved mix `in` (not modified) and writes the
+    /// scaled wet signal to `wet` (interleaved, 2n). The caller then outputs Mix(x, Duck(), wet) per sample.
+    template <class T>
+    KC_FASTCODE void ProcessWet(const T *in, int32_t *wet, size_t n)
+    {
+        Run<T, true>(const_cast<T *>(in), wet, n);
+    }
+
+    /// Ducking of the dry signal (q15) to apply with ProcessWet (0 when bypassed).
+    int32_t Duck() const { return p_.on ? p_.duck : 0; }
+    /// The output sample from the dry/mix sample x and its wet sample: what Process writes.
+    static inline int32_t Mix(int32_t x, int32_t duck, int32_t wet) { return Clamp(x - Mul(x, duck) + wet); }
+
+private:
+    template <class T, bool kWet>
+    KC_FASTCODE void Run(T *io, int32_t *wet, size_t n)
+    {
         using reverb_detail::S;
         ApplyPending();
         if (!p_.on)
         {
             active_ = false;
+            if (kWet)
+                std::memset(wet, 0, 2 * n * sizeof(int32_t));
             return;
         }
         if (!active_)  // coming out of bypass: start from an empty room, not a stale one
@@ -176,12 +198,25 @@ public:
 
             // back to full rate: linear interpolation of the wet, dry ducked and kept, wet added
             const int32_t wl_mid = (wl_prev + wl) >> 1, wr_mid = (wr_prev + wr) >> 1;
-            io[2 * i] = (T)Clamp(l0 - Mul(l0, duck) + Mul(wl_mid, amount));
-            io[2 * i + 1] = (T)Clamp(r0 - Mul(r0, duck) + Mul(wr_mid, amount));
-            if (pair)
+            if (kWet)
             {
-                io[2 * i + 2] = (T)Clamp(l1 - Mul(l1, duck) + Mul(wl, amount));
-                io[2 * i + 3] = (T)Clamp(r1 - Mul(r1, duck) + Mul(wr, amount));
+                wet[2 * i] = Mul(wl_mid, amount);
+                wet[2 * i + 1] = Mul(wr_mid, amount);
+                if (pair)
+                {
+                    wet[2 * i + 2] = Mul(wl, amount);
+                    wet[2 * i + 3] = Mul(wr, amount);
+                }
+            }
+            else
+            {
+                io[2 * i] = (T)Clamp(l0 - Mul(l0, duck) + Mul(wl_mid, amount));
+                io[2 * i + 1] = (T)Clamp(r0 - Mul(r0, duck) + Mul(wr_mid, amount));
+                if (pair)
+                {
+                    io[2 * i + 2] = (T)Clamp(l1 - Mul(l1, duck) + Mul(wl, amount));
+                    io[2 * i + 3] = (T)Clamp(r1 - Mul(r1, duck) + Mul(wr, amount));
+                }
             }
             wl_prev = wl;
             wr_prev = wr;
@@ -195,6 +230,7 @@ public:
         dc2_ = dc2;
     }
 
+public:
     bool Active() const { return active_; }
 
 private:

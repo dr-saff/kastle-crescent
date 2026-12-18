@@ -60,6 +60,30 @@ int main()
     static kc::Reverb r;
     double l, rr, d;
 
+    // second-core split: ProcessWet + Mix(x, Duck(), wet) is bit-exact with Process, also across on/off switches
+    {
+        static int16_t buf2[kc::Reverb::kSize];
+        static kc::Reverb a, b;
+        a.Init(g_buf, 44000.0f);
+        b.Init(buf2, 44000.0f);
+        int32_t io[96], in[96], wet[96];
+        long mismatches = 0;
+        for (size_t pos = 0; pos < 44000 * 3; pos += 48)
+        {
+            const float amt = pos < 44000 ? 0.7f : (pos < 66000 ? 0.0f : 1.0f);
+            a.SetAmount(amt);
+            b.SetAmount(amt);
+            for (size_t i = 0; i < 96; ++i)
+                io[i] = in[i] = Burst((pos + i / 2) % 20000) + (int)(3000 * std::sin((pos * 2 + i) * 0.013));
+            a.Process(io, 48);
+            b.ProcessWet(in, wet, 48);
+            const int32_t duck = b.Duck();
+            for (size_t i = 0; i < 96; ++i)
+                mismatches += kc::Reverb::Mix(in[i], duck, wet[i]) != io[i];
+        }
+        CHECK(mismatches == 0, "split reverb differs from Process in %ld samples", mismatches);
+    }
+
     // 0 = bypass: bit-exact passthrough
     r.Init(g_buf, 44000.0f);
     Run(r, 4800, [](size_t i) { return (int)(10000 * std::sin(i * 0.05)); }, 4800, &l, &rr, &d);

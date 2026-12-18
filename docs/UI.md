@@ -87,7 +87,9 @@ A one-knob Beads-style macro. 0 = bypassed (no CPU). Turning up first raises the
 lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry and the wet signal.
 Implementation (`dsp/reverb.hpp`): a fixed-point port of the Clouds reverb (MIT), mixed additively (dry kept at
 about −1 dB at full send, wet added; Clouds' own crossfade halved and phase-cancelled the dry). Lower half: send
-0 → full, decay 0.5; upper half: decay 0.5 → 0.95 and denser diffusion. Its own 32 KB buffer; ~16–18 % CPU when on. CPU: the reverb core runs at half rate (22 kHz, one iteration per sample pair, [1 2 1]/4 decimation in, linear
+0 → full, decay 0.5; upper half: decay 0.5 → 0.95 and denser diffusion. Its own 32 KB buffer. **It runs on the RP2040's second core** (otherwise idle), one audio block behind:
+the audio core hands it each block's mix and adds the wet signal it computed from the previous block (the tail is
+~1 ms late; the dry path isn't delayed), so the reverb costs the effects almost no CPU. The reverb core runs at half rate (22 kHz, one iteration per sample pair, [1 2 1]/4 decimation in, linear
 interpolation out) with Clouds' line lengths x 11/16, so the room matches Clouds at 32 kHz; the dry path stays at
 full rate.
 
