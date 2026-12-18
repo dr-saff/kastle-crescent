@@ -51,7 +51,8 @@ void AppKastleCrescent::Init()
     pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_6, L::SHIFT, POT_HALF, cc::FILTER);
     pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::MODE, POT_MIN, FancyPot::NO_MIDI);
     pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::MODE, POT_HALF, FancyPot::NO_MIDI);
-    pots_[static_cast<size_t>(Pot::Z)] = mk(HP::POT_5, L::MODE, POT_MIN, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::MODE_TIME)] = mk(HP::POT_5, L::MODE, POT_MAX * 13 / 20, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::MODE_AMOUNT)] = mk(HP::POT_4, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     for (auto &pot : pots_)
         pot->Init(AUDIO_LOOP_RATE);
 
@@ -279,6 +280,9 @@ void AppKastleCrescent::UiLoop()
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
+    // MODE + AMOUNT: PITCH / TUNE, +-24 st with a noon detent (Ringy's TUNE law); MODE + TIME: SIZE / Z
+    const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::MODE_AMOUNT)->GetValue()));
+    const float mode_time = pot01(P(Pot::MODE_TIME)->GetValue());
     // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
     const float note =
         48.0f + 12.0f * static_cast<float>(Kastle2::hw.GetAnalogValue(CV_FREE)) / static_cast<float>(ADC_1V);
@@ -297,7 +301,7 @@ void AppKastleCrescent::UiLoop()
     {
         // Z (MODE + TIME): stepped body-set selector, offset by the MODE CV; LED 2/3 flash the number on a change
         const int32_t n = effect_ == Effect::DRYADS ? kc::Dryads::kShades : kc::Tryads::kShades;
-        z_idx_ = Stepped(constrain(P(Pot::Z)->GetValue(), POT_MIN, POT_MAX), POT_MAX, n, z_idx_);
+        z_idx_ = Stepped(constrain(P(Pot::MODE_TIME)->GetValue(), POT_MIN, POT_MAX), POT_MAX, n, z_idx_);
         cv_z_off_ = Stepped(constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V), ADC_5V, n,
                             static_cast<uint8_t>(cv_z_off_));
         const uint8_t set = static_cast<uint8_t>((z_idx_ + cv_z_off_) % n);
@@ -314,7 +318,7 @@ void AppKastleCrescent::UiLoop()
         c.filter = pot01(x);        // FILTER (loop tilt)
         c.cycle = pot01(y);         // CYCLE
         c.shade = body_set_;        // body materials (Z)
-        c.note = note;              // Body A pitch
+        c.note = note + pitch_st;   // Body A pitch: PITCH_1 + TUNE (MODE + AMOUNT)
         c.hold = freeze_gate_;      // TRIG gate high: sustain the cycle
         if (effect_ == Effect::DRYADS)
             dryads_->SetControls(c);
@@ -347,6 +351,7 @@ void AppKastleCrescent::UiLoop()
         c.stereo = pot01(y);          // STEREO spread
         c.shade = shade_;
         c.beat_s = beat_s;
+        c.pitch_st = pitch_st;        // PITCH (MODE + AMOUNT): GRANULAR, STRETCH
         cloudy_.SetControls(c);
     }
     else
@@ -359,6 +364,8 @@ void AppKastleCrescent::UiLoop()
         c.random = pot01(y) * 2.0f - 1.0f;
         c.quality = shade_;
         c.beat_s = beat_s;
+        c.size = mode_time;           // SIZE (MODE + TIME), independent of TIME; < 1/3 = reverse grains
+        c.pitch_st = pitch_st;        // PITCH (MODE + AMOUNT), grains only (not delay mode)
         beady_.SetControls(c);
     }
 

@@ -284,6 +284,46 @@ int main(int argc, char **)
         CHECK(s2.rms < 50.0, "unfrozen decays rms %.1f", s2.rms);
     }
 
+    // 6b. PITCH: frozen 220 Hz material through grains at +12 / -12 st comes out at ~440 / ~110 Hz (recorded,
+    // spectral peak); SIZE < 1/3 = reverse grains still play
+    for (float st : {12.0f, -12.0f})
+    {
+        kc::Beady::Controls c;
+        c.time = 0.3f;
+        c.size = 0.7f;
+        c.density = 0.9f;
+        c.shape = 0.5f;
+        c.pitch_st = st;
+        Set(b, c);
+        Run(b, 44000, Sine, 100);
+        b.SetFreeze(true);
+        std::vector<int16_t> rec;
+        Run(b, 44000, Silence, 1, &rec);
+        b.SetFreeze(false);
+        // spectral peak (overlapping grains make zero-crossing counts unreliable)
+        double best = 0, hz = 0;
+        for (int f = 50; f < 2000; f += 5)
+        {
+            double re = 0, im = 0;
+            for (size_t i = 22000; 2 * i < rec.size(); ++i)  // rec is interleaved L/R: left channel
+                re += rec[2 * i] * std::cos(2 * M_PI * f * i / kSr), im += rec[2 * i] * std::sin(2 * M_PI * f * i / kSr);
+            if (re * re + im * im > best)
+                best = re * re + im * im, hz = f;
+        }
+        const double want = 220.0 * std::exp2(st / 12.0);
+        CHECK(std::fabs(hz - want) < want * 0.15, "PITCH %+.0f st: %.1f Hz, want %.0f", st, hz, want);
+        std::printf("  PITCH %+.0f st: %.1f Hz\n", st, hz);
+    }
+    {
+        kc::Beady::Controls c;
+        c.time = 0.3f;
+        c.size = 0.1f;  // reverse
+        c.density = 0.9f;
+        Set(b, c);
+        Stats s = Run(b, 44000, Sine, 22000);
+        CHECK(s.rms > 500.0, "reverse grains rms %.1f", s.rms);
+    }
+
     // 7. clock-seeded grains at noon density
     {
         kc::Beady::Controls c;

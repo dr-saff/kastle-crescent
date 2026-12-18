@@ -86,7 +86,8 @@ private:
         X,            // SHIFT P6
         REVERB,       // MODE P2
         DRY_WET,      // MODE P6
-        Z,            // MODE P5: Dryads/Tryads body set (stepped)
+        MODE_TIME,    // MODE P5: Beady SIZE; Dryads/Tryads Z (body set, stepped)
+        MODE_AMOUNT,  // MODE P4: PITCH (Beady, Cloudy) / TUNE (Dryads, Tryads), +-24 st, noon detent
         COUNT
     };
 

@@ -249,6 +249,30 @@ int main()
         c.SetFreeze(false);
     }
 
+    // 7b. PITCH +12 st: frozen 220 Hz material comes out an octave up (STRETCH windows, GRANULAR grains)
+    for (uint8_t sh : {2, 0})
+    {
+        kc::Cloudy::Controls k;
+        k.shade = sh;
+        k.time = 0.3f;
+        k.size = sh == 0 ? 0.5f : 0.8f;
+        k.feedback = sh == 0 ? 0.85f : 0.0f;  // GRANULAR: DENSITY (CW = random grains, fast)
+        k.texture = 0.5f;
+        k.stereo = 0.0f;
+        k.pitch_st = 12.0f;
+        Set(c, k);
+        c.Clear();
+        Settle(c);
+        Run(c, 66000, Sine, 100);
+        c.SetFreeze(true);
+        Stats s = Run(c, 66000, Silence, 44000);
+        double hz = s.zc / 2.0 / (44000.0 / kSr);
+        CHECK(s.rms > 1000.0, "%s +12 st rms %.1f", names[sh], s.rms);
+        CHECK(std::fabs(hz - 440.0) < 66.0, "%s +12 st pitch %.1f Hz, want 440", names[sh], hz);
+        std::printf("  %-15s PITCH +12: %.1f Hz (rms %.0f)\n", names[sh], hz, s.rms);
+        c.SetFreeze(false);
+    }
+
     // 8. SIZE moves the STRETCH window between 256 and 1024 samples
     {
         kc::Cloudy::Controls k;

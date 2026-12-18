@@ -22,8 +22,8 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 | POT_1 (TIME MOD) | **TIME MOD** (attenuverter) | INPUT GAIN | — (free) |
 | POT_2 (FEEDBACK MOD) | **FEEDBACK MOD** (attenuverter) | **Y**: effect parameter, "stereo" family | **REVERB** (one knob) |
 | POT_3 (LFO MOD) | LFO MOD | RHYTHM | — (free) |
-| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter) | — (free) |
-| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | **Z**: Dryads/Tryads body set (stepped); free on the others |
+| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter) | **PITCH / TUNE** (±24 st, noon detent): Beady, Cloudy (GRANULAR, STRETCH), Dryads, Tryads |
+| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | **SIZE** (Beady, independent of TIME) / **Z** (Dryads, Tryads body set, stepped) |
 | POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **X**: effect parameter, "filter / colour" family | **DRY/WET** |
 | POT_7 (LFO) | LFO | TEMPO | — (free) |
 
@@ -37,7 +37,7 @@ whenever the effect has one. That keeps the panel labels meaningful across effec
 
 | Effect (colour) | TIME | FEEDBACK | AMOUNT | X (SHIFT+FEEDBACK) | Y (SHIFT+FB MOD) | Shades | TRIG IN |
 |---|---|---|---|---|---|---|---|
-| **Beady** (orange) | TIME + SIZE macro; fully CW = delay mode | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
+| **Beady** (orange) | TIME (how far back); top 15 % = delay mode. SIZE = MODE+TIME, PITCH = MODE+AMOUNT | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
 | **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY × HI-FI/LO-FI (6) | Freeze |
 | **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
 | **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | none: 15 body pairs on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
@@ -56,12 +56,16 @@ travel. **S** = stepped. Percentages are of the knob travel.
 
 | Effect | TIME | FEEDBACK | AMOUNT | X | Y |
 |---|---|---|---|---|---|
-| **Beady** | **Zones**: 0–85 % granular, TIME + SIZE grow together (U); 85–100 % = delay mode, 8 synced steps (S) | **U** | **B**: noon (±3 %) = one grain per clock; towards CCW = regular grains, faster; towards CW = random grains, faster. *Delay mode:* CCW = clock-div ratio (S), CW = L/R time spread | **U**: grain shape SQUARE → DECAY → BELL → SWELL (no envelope below ~12 %) | **B**: noon = off; CW = steady random spread; CCW = sparse random jumps. *Delay mode:* CCW = darker tone, CW = time/pitch drift |
+| **Beady** | **Zones**: 0–85 % granular, how far back (U); 85–100 % = delay mode, 8 synced steps (S) | **U** | **B**: noon (±3 %) = one grain per clock; towards CCW = regular grains, faster; towards CW = random grains, faster. *Delay mode:* CCW = clock-div ratio (S), CW = L/R time spread | **U**: grain shape SQUARE → DECAY → BELL → SWELL (no envelope below ~12 %) | **B**: noon = off; CW = steady random spread; CCW = sparse random jumps. *Delay mode:* CCW = darker tone, CW = time/pitch drift |
 | **Cloudy** | GRANULAR / STRETCH: **U** (position in the buffer). LOOP: **N**: CCW half = synced note values (longest at CCW), CW half = free time (15 ms → max) | GRANULAR: **B** like Beady's density. STRETCH / LOOP: **U** feedback | **U** (grain size / window / loop length) | **Zones**: 0–37 % low-pass opens; 37–75 % high-pass closes in; 75–100 % diffuser (GRANULAR: grain shape on the lower 75 %) | **U** stereo spread |
 | **Ringy** | **U** damping (CW = longer) | **U** brightness | **U** structure | **U** position | **B**: TUNE ±24 st, noon detent; ±1 st fine zone within ±10 % of noon |
 | **Dryads** | **N**: CCW → noon = −12 → +7 st, noon → CW = +7 → +24 st (Body B vs A) | **U** | **Zones**: 4 coupling regimes (knots at 25/50/75 %; antiphase near 75 %) | **N** (overlapping): low-pass opens up to ~55 %, high-pass rises from ~45 % | **Zones**: < 34 % pluck/sustain, 34–72 % vactrol sag cycles, > 72 % fast/chaotic |
 | **Tryads** | **Zones**: 11 voicings (interpolated) | **U** (per-edge profiles) | **Zones**: 6-knot 3-edge topology | **Zones**: 5-knot per-edge tilt | **Zones**: < 30 % / 30–72 % / > 72 % as Dryads |
 | **Bark** | **U** sample-rate reduction, off below 1 % | **U** bias (FOLD on DRYAD) | **U** drive (BITS on BITCRUSH) | **B**: LP ← 45–55 % flat → HP | **U**: 0 = same bias both sides, CW = opposed L/R |
+
+MODE layer: **SIZE** (Beady, MODE+TIME) = **Zones** (Beads law): 0–33 % reverse grains, longest at CCW; 33–100 %
+forward grains, 15 ms → ~1 s. **PITCH / TUNE** (MODE+AMOUNT) = **B**: ±24 st, noon detent with a ±1 st fine zone
+(Beady: grains only, not delay mode; Cloudy: GRANULAR and STRETCH, not LOOP DLY).
 
 Other knobs: **TIME MOD / FEEDBACK MOD / AMOUNT MOD** = **B** attenuverters (noon ±3 % = off, CW = positive, CCW =
 inverted). **REVERB** = **N**: lower half = send 0 → full (decay short), upper half = decay longer and diffusion
@@ -143,7 +147,9 @@ hard to tell apart; the LED 2/3 number flash identifies the shade.
 - Reverse grains only appear through RANDOM (Y) scatter.
 - **Shades = recording quality:** COLD (44 kHz 16-bit), SUNNY (33 kHz 12-bit), TAPE (22 kHz 16-bit soft-clip),
   SCORCH (22 kHz µ-law + wow/flutter). The lower-rate qualities cost less CPU and give longer buffers.
-- Dropped: PITCH (0 st).
+- **SIZE (MODE + TIME)** and **PITCH (MODE + AMOUNT)** are separate knobs again (they were a TIME + SIZE macro and a
+  fixed 0 st). Reverse grains are back at SIZE < 33 %. PITCH transposes grains (RANDOM scatters around it); delay
+  mode has fixed heads and isn't transposed.
 
 ### Cloudy — white (SPECTRAL deferred)
 | Shade | TIME | FEEDBACK | AMOUNT |
@@ -153,7 +159,9 @@ hard to tell apart; the LED 2/3 number flash identifies the shade.
 | LOOP DLY | TIME | FEEDBACK | SIZE |
 - **Shades [D]:** each mode in HI-FI (16-bit) and LO-FI (8-bit µ-law, twice the buffer length): GRANULAR, GRANULAR LO-FI,
   STRETCH, STRETCH LO-FI, LOOP DLY, LOOP DLY LO-FI. The LO-FI shade is the darker one.
-- X = TEXTURE, Y = STEREO spread. Dropped: PITCH, SMEAR (fixed), GRAIN RND (fixed low), Clouds' internal reverb.
+- X = TEXTURE, Y = STEREO spread. **PITCH = MODE + AMOUNT** (GRANULAR grains; STRETCH windows read at the pitch ratio
+  and are aligned over the pitched span; LOOP DLY has no pitch shifter). Dropped: SMEAR (fixed), GRAIN RND (fixed low),
+  Clouds' internal reverb.
 - **Implementation notes (M2, `dsp/cloudy.hpp`):**
   - GRANULAR runs the Beady grain engine in Cloudy mode (as Crescent shares `fx_grain_*`), with a fixed 25 % grain
     jitter, no feedback (FEEDBACK is DENSITY; noon = one grain per clock tick, as on Beady) and Y = pan spread.
@@ -177,7 +185,7 @@ DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 
   WOOD/SKIN/METAL/REED/TWIN-T and Tryads' 17 triples (Crescent's MORPH stops). LED 2/3 flash the set number on a
   change; the MODE CV offsets Z. Stepped, not morphing: a blend runs both body models at once, which Tryads can't afford.
 - TIME = RATIO, FEEDBACK = DRIVE, AMOUNT = COUPLE, X = FILTER, Y = CYCLE amount (pluck → sustain → vactrol → chaos).
-- PITCH_1 = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
+- PITCH_1 + **TUNE (MODE + AMOUNT, ±24 st)** = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
 - **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, fixed-point per
   sample (waveguides with Q16 fractional length, TWIN-T as a TPT SVF with Q23 states), the vactrol sag governors and
   smoothing in float once per 48-sample block. Levels track Crescent's float reference within a few percent.

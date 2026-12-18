@@ -99,9 +99,10 @@ public:
         float random = 0.0f;
         uint8_t quality = COLD;
         float beat_s = 0.5f;  // clock period (one beat) for the synced delay mode
+        float pitch_st = 0.0f;   // grain transposition, semitones (-24..24); not applied in delay mode
         // Cloudy GRANULAR
         bool cloud = false;
-        float size = 0.5f;       // grain size, 20 ms .. ~1.07 s
+        float size = 0.65f;      // grain SIZE (both modes): Beady = Beads law (< 1/3 reverse), Cloudy 20 ms .. ~1.07 s
         float stereo = 0.5f;     // pan spread 0..1
         float grain_rnd = 0.25f; // position / size / pitch jitter (Crescent's GRAIN RND default)
     };
@@ -186,10 +187,12 @@ public:
         p.cl_size_s = 0.02f * std::exp2(clamp_f(c.size, 0.0f, 1.0f) * 5.75f);
         p.cl_jr = clamp_f(c.grain_rnd, 0.0f, 1.0f);
         p.stereo = clamp_f(c.stereo, 0.0f, 1.0f);
-        // Granular zone: TIME + SIZE macro
+        // Granular zone: TIME = how far back; SIZE independent (MODE + TIME), Beads law: < 1/3 = reverse grains
         float u = clamp_f(t / kDelayZone, 0.0f, 1.0f);
         p.time_n = clamp_f(std::exp2(u * std::log2(max_s / 0.010f)) * 0.010f / max_s, 0.0f, 1.0f);
-        p.size_k = 0.333333f + u * (0.965f - 0.333333f);
+        p.size_k = clamp_f(c.size, 0.0f, 1.0f) * 0.965f;
+        p.pitch_st = clamp_f(c.pitch_st, -24.0f, 24.0f);
+        p.pitch_ratio = std::exp2(p.pitch_st / 12.0f);
         // Delay mode: tempo-synced divisions of the beat across the zone
         static const float kDiv[8] = {0.125f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
         int di = (int)((t - kDelayZone) / (1.0f - kDelayZone) * 8.0f);
@@ -558,6 +561,7 @@ private:
         bool cloud = false, wow = false;
         float pos = 0.5f, cl_size_s = 0.1f, cl_jr = 0.25f, stereo = 0.5f;
         float time_n = 0.2f, size_k = 0.5f, shape = 0.5f, base_back_s = 0.5f;
+        float pitch_st = 0.0f, pitch_ratio = 1.0f;
         float rnd[4] = {0, 0, 0, 0};
         float drift_t = 0.0f, drift_p = 0.0f;  // delay-mode random walk depths (Y CW)
         int32_t spawn_period = 0;
@@ -654,18 +658,18 @@ private:
             back_b = 24.0f + pos01 * (maxb - 48.0f);
             size_s = p_.cl_size_s * (0.85f + Randf() * 0.30f);
             shape = p_.shape;
-            gpitch = 1.0f + (Randf() * 2.0f - 1.0f) * jr * 0.04f;
+            gpitch = p_.pitch_ratio * (1.0f + (Randf() * 2.0f - 1.0f) * jr * 0.04f);
             spread = p_.stereo;
         }
         else
         {
             float sz_k = RndGrain(clamp_f(p_.size_k, 0.0f, 0.965f), p_.rnd[1], 0.65f, true);
-            float p_st = RndGrain(0.0f, p_.rnd[2], 24.0f, false);
+            float p_st = RndGrain(0.0f, p_.rnd[2], 24.0f, false);  // scatter around PITCH
             float t_n = RndGrain(p_.time_n, p_.rnd[0], 0.85f, true);
             back_b = 4.0f + t_n * (maxb - 8.0f);
             size_s = SizeSeconds(sz_k, &rev);
             shape = RndGrain(p_.shape, p_.rnd[3], 1.0f, true);
-            gpitch = (p_st > -0.02f && p_st < 0.02f) ? 1.0f : std::exp2(p_st * (1.0f / 12.0f));
+            gpitch = (p_st > -0.02f && p_st < 0.02f) ? p_.pitch_ratio : std::exp2((p_.pitch_st + p_st) * (1.0f / 12.0f));
             spread = std::fabs(p_.rnd[0]) + std::fabs(p_.rnd[1]) + std::fabs(p_.rnd[2]) + std::fabs(p_.rnd[3]) +
                      (p_.random_rate ? 0.35f : 0.12f);
             if (spread > 1.0f)

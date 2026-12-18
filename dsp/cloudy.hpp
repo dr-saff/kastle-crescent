@@ -198,6 +198,7 @@ public:
         float stereo = 0.5f;
         uint8_t shade = 0;
         float beat_s = 0.5f;  // one beat (Kastle clock period) for LOOP DLY's synced times
+        float pitch_st = 0.0f;  // PITCH, semitones -24..24 (GRANULAR and STRETCH; LOOP DLY has no pitch shifter)
     };
 
     static Mode ShadeMode(uint8_t shade) { return (Mode)((shade < kShades ? shade : 0) >> 1); }
@@ -249,6 +250,7 @@ public:
             g.size = sz;
             g.shape = tex;
             g.stereo = st;
+            g.pitch_st = c.pitch_st;
             g.feedback = 0.0f;  // Crescent's Cloudy FB default (FEEDBACK is DENSITY here)
             g.quality = p.lofi ? Beady::SCORCH : Beady::COLD;
             g.beat_s = c.beat_s;
@@ -282,6 +284,8 @@ public:
         // STRETCH window size from SIZE (Clouds: 2^((size - 1) * 4) * 1024, 256..1024)
         p.ws_target = clamp_i((int32_t)(std::exp2((sz - 1.0f) * 4.0f) * (float)kMaxWsola), 256, kMaxWsola);
         p.position_q16 = (int32_t)(t * 65535.0f);
+        // STRETCH PITCH: each window reads the source at this ratio (Clouds' WSOLA pitch); +-24 st
+        p.ratio_q16 = (int32_t)(std::exp2(clamp_f(c.pitch_st, -24.0f, 24.0f) / 12.0f) * 65536.0f);
 
         // LOOP DLY
         const int32_t cap = (int32_t)Capacity(p.lofi);
@@ -498,6 +502,7 @@ private:
         int32_t fb_q15 = 0, fb_hp_c_q15 = 120;
         int32_t spread = 0;
         int32_t ws_target = 512;
+        int32_t ratio_q16 = 65536;  // STRETCH pitch: source samples per output sample
         int32_t position_q16 = 32768;
         int32_t delay_q12 = 4 << 12;
         int32_t loop_point = kLoopXfade, loop_dur = 4096;
@@ -508,6 +513,8 @@ private:
         int32_t first = 0;   // absolute buffer index (wrapped by the mask)
         int32_t pi = 0;      // sample counter
         int32_t ep = 0;      // envelope phase, Q20 (0 .. 2.0)
+        uint32_t rp = 0;     // source read offset from `first`, Q16 (advances by the pitch ratio)
+        int32_t ratio = 65536;
         int32_t step = 0;    // Q20 per sample
         bool done = true, half = false, regenerated = false;
     };
@@ -593,9 +600,31 @@ private:
             return 0;
         int32_t g = w.ep < (1 << 20) ? (w.ep >> 5) : (((2 << 20) - w.ep) >> 5);  // Q15 triangle
         g = g < 0 ? 0 : (g > 32767 ? 32767 : g);
-        int32_t idx = w.first + w.pi;
-        int32_t s = (Rd(idx) * g) >> 15;
-        r += p_.spread ? ((Rd(idx - p_.spread) * g) >> 15) : s;
+        int32_t s, sr;
+        if (w.ratio == 65536)
+        {
+            const int32_t idx = w.first + w.pi;
+            s = Rd(idx);
+            sr = p_.spread ? Rd(idx - p_.spread) : s;
+        }
+        else
+        {
+            // pitched: linear interpolation at the Q16 read offset
+            const int32_t idx = w.first + (int32_t)(w.rp >> 16);
+            const int32_t f = (int32_t)((w.rp >> 1) & 0x7FFF);
+            const int32_t a = Rd(idx), b = Rd(idx + 1);
+            s = a + (((b - a) * f) >> 15);
+            if (p_.spread)
+            {
+                const int32_t c = Rd(idx - p_.spread), d = Rd(idx + 1 - p_.spread);
+                sr = c + (((d - c) * f) >> 15);
+            }
+            else
+                sr = s;
+            w.rp += (uint32_t)w.ratio;
+        }
+        s = (s * g) >> 15;
+        r += (sr * g) >> 15;
         w.ep += w.step;
         w.done = w.ep >= (2 << 20);
         w.half = w.ep >= (1 << 20);
@@ -629,7 +658,12 @@ private:
     {
         int32_t next = corr_.best_match();
         corr_loaded_ = false;
-        w.first = next - (ws_ >> 1);
+        // the window plays ws_ output samples, reading ws_ * ratio source samples centred on the match
+        w.ratio = p_.ratio_q16;
+        const int32_t span = (int32_t)(((int64_t)ws_ * w.ratio) >> 16);
+        span_ = span;
+        w.first = next - (span >> 1);
+        w.rp = 0;
         w.pi = 0;
         w.ep = 0;
         w.step = (2 << 20) / (ws_ > 32 ? ws_ : 32);
@@ -644,10 +678,12 @@ private:
             ws_ &= ~3;
         }
         const int32_t size = (int32_t)(mask_ + 1);
-        int32_t limit = size - 4 * ws_;
+        // keep pitched-up windows (reading up to 4x faster) behind the write head and inside the buffer
+        const int32_t reach = (int32_t)(((int64_t)ws_ * (p_.ratio_q16 > 65536 ? p_.ratio_q16 : 65536)) >> 16);
+        int32_t limit = size - 4 * reach;
         if (limit < 0)
             limit = 0;
-        int32_t target = (int32_t)wp_ - (int32_t)(((int64_t)limit * p_.position_q16) >> 16) - ws_;
+        int32_t target = (int32_t)wp_ - (int32_t)(((int64_t)limit * p_.position_q16) >> 16) - reach;
         search_src_ = next;
         search_tgt_ = target;
     }
@@ -659,11 +695,13 @@ private:
         corr_loaded_ = true;
         // at least 1.25 samples per bit (Clouds' minimum ratio), and at most ~224 source bits per window so the
         // search (bits x candidates) stays bounded: long windows are matched at a coarser resolution
-        int32_t inc = (ws_ << 16) / 224;
+        // the search runs over the window's source span (ws_ x pitch ratio), so pitched windows splice in phase
+        const int32_t span = span_ > 32 ? span_ : 32;
+        int32_t inc = (span << 16) / 224;
         inc = inc < 81920 ? 81920 : inc;
-        int32_t n = SignBits(inc, search_src_, ws_, corr_.source(), cloudy_detail::Correlator::kSrcWords);
-        SignBits(inc, search_tgt_ - ws_, ws_ * 2, corr_.destination(), cloudy_detail::Correlator::kDstWords);
-        corr_.StartSearch(n, search_tgt_ - ws_ + (ws_ >> 1), inc);
+        int32_t n = SignBits(inc, search_src_, span, corr_.source(), cloudy_detail::Correlator::kSrcWords);
+        SignBits(inc, search_tgt_ - span, span * 2, corr_.destination(), cloudy_detail::Correlator::kDstWords);
+        corr_.StartSearch(n, search_tgt_ - span + (span >> 1), inc);
     }
 
     int32_t SignBits(int32_t inc, int32_t src, int32_t size, uint32_t *dst, int max_words)
@@ -778,6 +816,7 @@ private:
     int32_t tail_n_ = 0, xf_left_ = 0, xf_len_ = 0;
     // STRETCH
     Window win_[2];
+    int32_t span_ = 512;  // source span of the last scheduled window
     int32_t ws_ = 512;
     bool corr_loaded_ = true;
     int32_t search_src_ = 0, search_tgt_ = 0;
