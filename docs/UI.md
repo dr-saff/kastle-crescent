@@ -129,6 +129,9 @@ change flashes all three LEDs in the new hue.
 
 Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pure red.
 
+**CPU overload LED (diagnostic):** LED 2 flashes **red** for 250 ms whenever an audio block takes more than 90 %
+of its time budget or arrives late (an overrun, heard as a crackle).
+
 **Shade colours [D]:** all shades of an effect stay close to its main colour, even if neighbouring shades are
 hard to tell apart; the LED 2/3 number flash identifies the shade.
 

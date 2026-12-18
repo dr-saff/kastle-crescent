@@ -75,6 +75,22 @@ void AppKastleCrescent::Init()
 
 FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t size)
 {
+    // load meter: time this block, and the gap since the previous one (a late block = an overrun)
+    const uint32_t t_start = time_us_32();
+    const uint32_t budget_us = static_cast<uint32_t>(size) * 1000000u / SAMPLE_RATE;
+    if (audio_t_prev_ && t_start - audio_t_prev_ > budget_us + budget_us / 2)
+        overload_ = true;
+    audio_t_prev_ = t_start;
+    struct LoadMeter
+    {
+        uint32_t t0, budget;
+        volatile bool &flag;
+        ~LoadMeter()
+        {
+            if (time_us_32() - t0 > budget - budget / 10)
+                flag = true;
+        }
+    } meter{t_start, budget_us, overload_};
     if (!inited_)
     {
         for (size_t i = 0; i < 2 * size; ++i)
@@ -476,13 +492,18 @@ void AppKastleCrescent::UpdateLeds(uint32_t now)
             flash_count_ = 0;
     }
 
+    if (overload_)
+    {
+        overload_ = false;
+        overload_until_ = now + 250;
+    }
     if (freeze_gate_)
         trig_blink_until_ = now + 30;
     if (now < trig_blink_until_)
         color = WS2812::ApplyBrightness(color, 128);
 
     Kastle2::hw.SetLed(Hardware::Led::LED_1, color);
-    Kastle2::hw.SetLed(Hardware::Led::LED_2, color);
+    Kastle2::hw.SetLed(Hardware::Led::LED_2, now < overload_until_ ? 0xFF0000 : color); // red = CPU overload
 }
 
 void AppKastleCrescent::MemoryInitialization()

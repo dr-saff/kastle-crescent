@@ -183,6 +183,10 @@ private:
     bool moved_ = false;
     std::array<int32_t, 7> pot_snap_{};
     uint32_t flash_until_ = 0;    ///< shade number flashing
+    // CPU load meter: audio blocks over 90 % of their time budget (or arriving late) flash LED 2 red
+    volatile bool overload_ = false;
+    uint32_t overload_until_ = 0;
+    uint32_t audio_t_prev_ = 0;
     uint8_t flash_count_ = 0;
     uint32_t flash_t0_ = 0;
     uint32_t trig_blink_until_ = 0;
