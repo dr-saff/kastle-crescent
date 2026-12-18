@@ -141,6 +141,11 @@ private:
     volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs
     volatile bool switching_ = true;               ///< pool being re-initialised: audio passes dry signal
     volatile int32_t dry_wet_q15_ = 16384;
+    int32_t w_cur_ = 16384;                ///< audio: DRY/WET at the end of the last block (ramp start)
+    int32_t wet_gain_ = 0;                 ///< audio: wet fade gain (q15) around effect changes
+    volatile bool fade_out_req_ = false;   ///< UI -> audio: fade the wet out before an effect change
+    volatile bool faded_out_ = false;      ///< audio -> UI: wet is silent
+    static constexpr int32_t kWetFadeStep = 32767 / 96; ///< ~2.2 ms fade
     volatile bool clock_trigger_ = false;
     volatile bool time_sh_trigger_ = false;
     volatile bool reset_trigger_ = false;

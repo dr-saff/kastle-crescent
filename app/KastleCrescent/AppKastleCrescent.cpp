@@ -100,12 +100,24 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         il[i] = input[2 * i];
         ir[i] = input[2 * i + 1];
     }
-    const int32_t w = dry_wet_q15_;
-    const int32_t d = 32767 - w;
+    // DRY/WET ramps across the block (a per-block step crackles while the knob turns), and the wet signal fades
+    // out/in over ~2 ms around an effect change (a hard cut to dry and back clicked)
+    const int32_t w0 = w_cur_, w1 = dry_wet_q15_;
+    w_cur_ = w1;
+    const int32_t dw_q8 = ((w1 - w0) * 256) / static_cast<int32_t>(size ? size : 1); // per-sample step, Q8
+    const int32_t g0 = wet_gain_;
+    const int32_t g_tgt = (switching_ || fade_out_req_) ? 0 : 32767;
+    const int32_t g_step = g_tgt > g0 ? kWetFadeStep : -kWetFadeStep;
     if (switching_) // effect change in progress: dry signal only, at the DRY/WET dry level
     {
-        for (size_t i = 0; i < 2 * size; ++i)
-            output[i] = static_cast<q15_t>((input[i] * d) >> 15);
+        for (size_t i = 0; i < size; ++i)
+        {
+            const int32_t d = 32767 - (w0 + ((dw_q8 * static_cast<int32_t>(i)) >> 8));
+            output[2 * i] = static_cast<q15_t>((input[2 * i] * d) >> 15);
+            output[2 * i + 1] = static_cast<q15_t>((input[2 * i + 1] * d) >> 15);
+        }
+        wet_gain_ = 0;
+        faded_out_ = true;
         reverb_.Process(output, size); // keeps ringing across the switch
         return;
     }
@@ -153,11 +165,19 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         beady_.ApplyPending();
         beady_.Process(il, ir, ol, orr, size);
     }
+    int32_t g = g0;
     for (size_t i = 0; i < size; ++i)
     {
-        output[2 * i] = static_cast<q15_t>((il[i] * d + ol[i] * w) >> 15);
-        output[2 * i + 1] = static_cast<q15_t>((ir[i] * d + orr[i] * w) >> 15);
+        const int32_t w = w0 + ((dw_q8 * static_cast<int32_t>(i)) >> 8);
+        const int32_t d = 32767 - w;
+        if (g != g_tgt)
+            g = (g_step > 0) ? (g + g_step > g_tgt ? g_tgt : g + g_step) : (g + g_step < g_tgt ? g_tgt : g + g_step);
+        const int32_t wg = (w * g) >> 15;
+        output[2 * i] = static_cast<q15_t>((il[i] * d + ol[i] * wg) >> 15);
+        output[2 * i + 1] = static_cast<q15_t>((ir[i] * d + orr[i] * wg) >> 15);
     }
+    wet_gain_ = g;
+    faded_out_ = g == 0 && g_tgt == 0;
     // global reverb after DRY/WET: fed by the dry and the wet signal (bypassed at 0)
     reverb_.Process(output, size);
 }
@@ -356,8 +376,17 @@ void AppKastleCrescent::SelectShade(uint8_t shade)
 
 void AppKastleCrescent::StartEffect(Effect e)
 {
+    // First fade the wet signal out (~2 ms, done by the audio thread), so the change doesn't click.
     // The audio IRQ preempts this (UI) thread: once switching_ is set it no longer touches either engine, so the
     // shared pool can be re-initialised here. Init() zeroes the pool (~0.3 ms) and builds the engine's tables.
+    if (inited_)
+    {
+        faded_out_ = false;
+        fade_out_req_ = true;
+        const uint32_t t0 = now_ms();
+        while (!faded_out_ && now_ms() - t0 < 20)
+            sleep_us(100);
+    }
     switching_ = true;
     std::atomic_signal_fence(std::memory_order_seq_cst);
     if (e == Effect::BARK)
@@ -381,6 +410,7 @@ void AppKastleCrescent::StartEffect(Effect e)
     audio_effect_ = e;
     std::atomic_signal_fence(std::memory_order_seq_cst);
     switching_ = false;
+    fade_out_req_ = false; // the wet signal fades back in
 }
 
 void AppKastleCrescent::NextEffect()
