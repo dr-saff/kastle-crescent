@@ -478,6 +478,7 @@ private:
         uint32_t wr = 0;
         int32_t lp = 0, wg_dc = 0, ap_x = 0, ap_y = 0, ic1 = 0, ic2 = 0;  // ic1/ic2: Q23
         int32_t f_lp = 0, f_hp_x = 0, f_hp_y = 0, dc_x = 0, dc_y = 0 /* Q23 */, fm_lp = 0;  // wg_dc: Q23
+        int32_t a1 = 24576;  // TWIN-T 1 / den (q15), refined every sample
     };
 
     // Crescent's per-block smoothing constants are for 32-sample blocks (and per-32-sample smoothing of the
@@ -706,8 +707,14 @@ private:
                     const int32_t g = clamp_i(br.g + mul15(fm_in, br.g_fm), 393, 111411);  // 0.003 .. 0.85
                     const int32_t g15 = g >> 2;
                     const int32_t den = 32768 + ((g15 * (g15 + br.sv_k)) >> 15);
-                    int32_t a1 = (int32_t)((1u << 30) / (uint32_t)den);  // hardware divider on the RP2040
-                    a1 = a1 > 32767 ? 32767 : a1;
+                    // a1 = 1 / den (q15) by one Newton step from the previous sample's value (den moves slowly):
+                    // a1 *= 2 - den * a1. den is in [1, ~1.9] and a1 in [~0.5, 1], so den * a1 < 2 always
+                    // converges, even after a jump; no division in the audio loop
+                    int32_t a1 = bd.a1;
+                    const int32_t e = (den * a1) >> 15;  // ~32768
+                    a1 = (a1 * (65536 - e)) >> 15;
+                    a1 = a1 > 32767 ? 32767 : (a1 < 8192 ? 8192 : a1);
+                    bd.a1 = a1;
                     const int32_t a2 = mul15(g, a1);
                     int32_t ex = mul12(ext[b], bs.ext_sv) + mul15(co, br.sv_cg) + mul15(y_wg, 6554);  // + 0.20 y_wg
                     if (bs.therm)
