@@ -16,8 +16,10 @@
 #include "common/peripherals/WS2812.hpp"
 
 // Hot DSP code runs from RAM (.time_critical.* is copied to SRAM by the linker script; unique section per function)
-#define KC_FASTCODE __attribute__((section(".time_critical.kc_beady"), noinline))
+#define KC_FASTCODE __attribute__((section(".time_critical.kc_dsp"), noinline))
+#define KC_FASTDATA __attribute__((section(".time_critical.kc_lut")))
 #include "apps/KastleCrescent/dsp/beady.hpp"
+#include "apps/KastleCrescent/dsp/cloudy.hpp"
 
 namespace kastle2
 {
@@ -29,6 +31,7 @@ public:
     enum class Effect : uint8_t
     {
         BEADY,
+        CLOUDY,
         COUNT
     };
 
@@ -42,6 +45,8 @@ public:
     static inline const EffectInfo kEffects[static_cast<size_t>(Effect::COUNT)] = {
         // Beady (orange): COLD (pale), SUNNY (golden), TAPE (orange), SCORCH (red-orange)
         {"BEADY", 4, {0xFFC080, 0xFFB000, 0xFF7000, 0xFF2800, 0, 0, 0, 0}},
+        // Cloudy (white): GRANULAR, STRETCH (cool), LOOP DLY (warm); each LO-FI shade is the darker one
+        {"CLOUDY", 6, {0xFFFFFF, 0x505050, 0xC0E0FF, 0x384858, 0xFFE0B0, 0x584830, 0, 0}},
     };
 
     void Init() override;
@@ -86,6 +91,7 @@ private:
 
     void SelectShade(uint8_t shade);
     void NextEffect();
+    void StartEffect(Effect e); ///< UI thread: (re)initialises the effect's engine on the shared pool
     void SnapshotPots();
     bool PotsMoved();
     void UpdateLeds(uint32_t now);
@@ -97,8 +103,9 @@ private:
 
     // DSP
     kc::Beady beady_;
-    kc::Beady::Controls beady_ctl_;
-    bool beady_ctl_pending_ = false;
+    kc::Cloudy cloudy_;
+    volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs
+    volatile bool switching_ = true;               ///< pool being re-initialised: audio passes dry signal
     volatile int32_t dry_wet_q15_ = 16384;
     volatile bool clock_trigger_ = false;
     volatile bool time_sh_trigger_ = false;

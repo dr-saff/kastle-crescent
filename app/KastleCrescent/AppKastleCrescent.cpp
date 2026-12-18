@@ -11,7 +11,8 @@ namespace kastle2
 
 namespace
 {
-alignas(4) uint8_t g_pool[kc::Beady::kBufBytes]; // shared audio memory pool
+alignas(4) uint8_t g_pool[kc::Beady::kBufBytes]; // shared audio memory pool (one effect runs at a time)
+static_assert(kc::Cloudy::kBufBytes <= sizeof(g_pool));
 
 inline float pot01(int32_t v) { return static_cast<float>(constrain(v, POT_MIN, POT_MAX)) / static_cast<float>(POT_MAX); }
 inline uint32_t now_ms() { return to_ms_since_boot(get_absolute_time()); }
@@ -60,7 +61,7 @@ void AppKastleCrescent::Init()
     }
     shade_ = shades_[static_cast<size_t>(effect_)];
 
-    beady_.Init(g_pool, SAMPLE_RATE);
+    StartEffect(effect_);
     prev_layer_ = Kastle2::hw.GetLayer();
     inited_ = true;
 }
@@ -76,18 +77,14 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
     for (auto &pot : pots_)
         pot->Process();
 
-    if (Kastle2::base.GetClock().IsNowTrigger())
-    {
+    const bool clock = Kastle2::base.GetClock().IsNowTrigger();
+    if (clock)
         clock_trigger_ = true;
-        beady_.ClockTick();
-    }
     if (Kastle2::base.GetClock().GetCurrentTicks() == 6) // ~5 ms after the clock: S&H of PITCH_2
         time_sh_trigger_ = true;
-    if (reset_detect_.Process(Kastle2::hw.GetResetIn()))
-        beady_.Clear();
-    bool trig = Kastle2::hw.GetTriggerIn();
+    const bool reset = reset_detect_.Process(Kastle2::hw.GetResetIn());
+    const bool trig = Kastle2::hw.GetTriggerIn();
     freeze_gate_ = trig;
-    beady_.SetFreeze(trig);
 
     // De-interleave, process, mix
     static int16_t il[AUDIO_BUFFER_SIZE], ir[AUDIO_BUFFER_SIZE], ol[AUDIO_BUFFER_SIZE], orr[AUDIO_BUFFER_SIZE];
@@ -96,10 +93,35 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         il[i] = input[2 * i];
         ir[i] = input[2 * i + 1];
     }
-    beady_.ApplyPending();
-    beady_.Process(il, ir, ol, orr, size);
     const int32_t w = dry_wet_q15_;
     const int32_t d = 32767 - w;
+    if (switching_) // effect change in progress: dry signal only, at the DRY/WET dry level
+    {
+        for (size_t i = 0; i < 2 * size; ++i)
+            output[i] = static_cast<q15_t>((input[i] * d) >> 15);
+        return;
+    }
+    std::atomic_signal_fence(std::memory_order_acquire);
+    if (audio_effect_ == Effect::CLOUDY)
+    {
+        if (clock)
+            cloudy_.ClockTick();
+        if (reset)
+            cloudy_.Clear();
+        cloudy_.SetFreeze(trig);
+        cloudy_.ApplyPending();
+        cloudy_.Process(il, ir, ol, orr, size);
+    }
+    else
+    {
+        if (clock)
+            beady_.ClockTick();
+        if (reset)
+            beady_.Clear();
+        beady_.SetFreeze(trig);
+        beady_.ApplyPending();
+        beady_.Process(il, ir, ol, orr, size);
+    }
     for (size_t i = 0; i < size; ++i)
     {
         output[2 * i] = static_cast<q15_t>((il[i] * d + ol[i] * w) >> 15);
@@ -200,16 +222,32 @@ void AppKastleCrescent::UiLoop()
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
     // TODO(reverb): P(Pot::REVERB) drives the global one-knob reverb once it is ported.
 
-    // ---- Effect controls ----
-    kc::Beady::Controls c;
-    c.time = pot01(time);
-    c.feedback = pot01(feedback);
-    c.density = pot01(amount);
-    c.shape = pot01(x);
-    c.random = pot01(y) * 2.0f - 1.0f;
-    c.quality = shade_;
-    c.beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
-    beady_.SetControls(c); // dropped if the audio thread hasn't consumed the previous one: retried next loop
+    // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
+    const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
+    if (effect_ == Effect::CLOUDY)
+    {
+        kc::Cloudy::Controls c;
+        c.time = pot01(time);         // POSITION / delay TIME
+        c.feedback = pot01(feedback); // DENSITY (GRANULAR) / FEEDBACK
+        c.size = pot01(amount);       // SIZE
+        c.texture = pot01(x);         // TEXTURE
+        c.stereo = pot01(y);          // STEREO spread
+        c.shade = shade_;
+        c.beat_s = beat_s;
+        cloudy_.SetControls(c);
+    }
+    else
+    {
+        kc::Beady::Controls c;
+        c.time = pot01(time);
+        c.feedback = pot01(feedback);
+        c.density = pot01(amount);
+        c.shape = pot01(x);
+        c.random = pot01(y) * 2.0f - 1.0f;
+        c.quality = shade_;
+        c.beat_s = beat_s;
+        beady_.SetControls(c);
+    }
 
     UpdateLeds(now);
 }
@@ -223,9 +261,26 @@ void AppKastleCrescent::SelectShade(uint8_t shade)
     flash_t0_ = now_ms();
 }
 
+void AppKastleCrescent::StartEffect(Effect e)
+{
+    // The audio IRQ preempts this (UI) thread: once switching_ is set it no longer touches either engine, so the
+    // shared pool can be re-initialised here. Init() zeroes the pool (~0.3 ms) and builds the engine's tables.
+    switching_ = true;
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+    if (e == Effect::CLOUDY)
+        cloudy_.Init(g_pool, SAMPLE_RATE);
+    else
+        beady_.Init(g_pool, SAMPLE_RATE);
+    audio_effect_ = e;
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+    switching_ = false;
+}
+
 void AppKastleCrescent::NextEffect()
 {
     effect_ = static_cast<Effect>((static_cast<uint8_t>(effect_) + 1) % static_cast<uint8_t>(Effect::COUNT));
+    shade_ = shades_[static_cast<size_t>(effect_)];
+    StartEffect(effect_);
     Kastle2::memory.QueueUpdate8(kMemEffect, static_cast<uint8_t>(effect_));
     cv_shade_off_ = 0;
     flash_count_ = 0;

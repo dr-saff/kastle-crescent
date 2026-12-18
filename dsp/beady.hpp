@@ -14,6 +14,10 @@
 //   random   Y: bipolar -1..1 attenurandomizer (CW scatter, CCW sparse outliers);
 //            in delay mode CCW = tone (dark), CW = time/pitch drift (noon = clean, open)
 //   quality  shade: COLD, SUNNY, TAPE, SCORCH
+//
+// The same engine also runs Cloudy GRANULAR (Controls::cloud, as Crescent's FX_GRAIN_CLOUD shares fx_grain_*):
+//   time = POSITION, density = DENSITY, size = SIZE, shape = TEXTURE (grain shape below 0.75), stereo = pan spread,
+//   quality COLD = HI-FI, SCORCH = LO-FI (u-law, double length, no wow/flutter). No delay mode, fixed low grain jitter.
 #pragma once
 
 #include <cmath>
@@ -24,6 +28,9 @@
 
 #ifndef KC_FASTCODE
 #define KC_FASTCODE
+#endif
+#ifndef KC_FASTDATA
+#define KC_FASTDATA  // read-only tables read per sample (the firmware places them in RAM)
 #endif
 
 namespace kc
@@ -55,7 +62,7 @@ static inline int32_t fast_sin_q16(uint32_t ph)
     return (int32_t)(-((int64_t)t * (65536 - at) >> 15));
 }
 
-static const uint16_t kUlawDec[128] = {
+KC_FASTDATA static const uint16_t kUlawDec[128] = {
     0, 16, 33, 49, 66, 84, 101, 119, 137, 155, 174, 193, 212, 232, 252, 272,
     293, 313, 335, 356, 378, 401, 424, 447, 470, 494, 519, 544, 569, 595, 621, 648,
     676, 704, 732, 761, 791, 821, 852, 883, 915, 948, 982, 1016, 1051, 1087, 1123, 1161,
@@ -92,6 +99,11 @@ public:
         float random = 0.0f;
         uint8_t quality = COLD;
         float beat_s = 0.5f;  // clock period (one beat) for the synced delay mode
+        // Cloudy GRANULAR
+        bool cloud = false;
+        float size = 0.5f;       // grain size, 20 ms .. ~1.07 s
+        float stereo = 0.5f;     // pan spread 0..1
+        float grain_rnd = 0.25f; // position / size / pitch jitter (Crescent's GRAIN RND default)
     };
 
     /// @param mem  at least kBufBytes bytes, 4-byte aligned (shared audio pool)
@@ -167,7 +179,13 @@ public:
         const float rscale = RateScale(p.quality);
         const float max_s = MaxSeconds(p.quality);
         const float t = clamp_f(c.time, 0.0f, 1.0f);
-        p.delay_mode = t >= kDelayZone;
+        p.cloud = c.cloud;
+        p.wow = p.quality == SCORCH && !c.cloud;
+        p.delay_mode = !c.cloud && t >= kDelayZone;
+        p.pos = t;
+        p.cl_size_s = 0.02f * std::exp2(clamp_f(c.size, 0.0f, 1.0f) * 5.75f);
+        p.cl_jr = clamp_f(c.grain_rnd, 0.0f, 1.0f);
+        p.stereo = clamp_f(c.stereo, 0.0f, 1.0f);
         // Granular zone: TIME + SIZE macro
         float u = clamp_f(t / kDelayZone, 0.0f, 1.0f);
         p.time_n = clamp_f(std::exp2(u * std::log2(max_s / 0.010f)) * 0.010f / max_s, 0.0f, 1.0f);
@@ -212,6 +230,8 @@ public:
         p.rc_q12 = (int32_t)((p.quality == SCORCH ? 0.55f : 0.75f) * 4096.0f);
         // Shape / tap envelope
         p.shape = clamp_f(c.shape, 0.0f, 1.0f);
+        if (c.cloud)  // TEXTURE: lower 3/4 = grain shape up to BELL (the top quarter is Cloudy's diffuser)
+            p.shape = p.shape < 0.75f ? p.shape * (0.66f / 0.75f) : 0.66f;
         float tap_pw = clamp_f(p.shape, 0.12f, 0.95f);
         p.tap_on = p.shape > 0.12f;
         p.tap_pw_q16 = (uint32_t)(tap_pw * 65536.0f);
@@ -291,7 +311,7 @@ public:
             // Control-rate updates every 16 samples: wow/flutter (SCORCH), delay random walks
             if ((ctl_cnt_++ & 15u) == 0u)
             {
-                if (q_ == SCORCH)
+                if (p_.wow)
                 {
                     wow_ph_ += (uint32_t)(0.95f * 16.0f / 44000.0f * 65536.0f);
                     flut_ph_ += (uint32_t)(6.7f * 16.0f / 44000.0f * 65536.0f);
@@ -535,6 +555,8 @@ private:
         bool clock_seed = false;
         bool random_rate = false;
         bool tap_on = false;
+        bool cloud = false, wow = false;
+        float pos = 0.5f, cl_size_s = 0.1f, cl_jr = 0.25f, stereo = 0.5f;
         float time_n = 0.2f, size_k = 0.5f, shape = 0.5f, base_back_s = 0.5f;
         float rnd[4] = {0, 0, 0, 0};
         float drift_t = 0.0f, drift_p = 0.0f;  // delay-mode random walk depths (Y CW)
@@ -623,17 +645,32 @@ private:
         const float rscale = RateScale(q_);
         const float maxb = (float)cap_ - 6.0f;
         bool rev = false;
-        float sz_k = RndGrain(clamp_f(p_.size_k, 0.0f, 0.965f), p_.rnd[1], 0.65f, true);
-        float p_st = RndGrain(0.0f, p_.rnd[2], 24.0f, false);
-        float t_n = RndGrain(p_.time_n, p_.rnd[0], 0.85f, true);
-        float back_b = 4.0f + t_n * (maxb - 8.0f);
-        float size_s = SizeSeconds(sz_k, &rev);
-        float shape = RndGrain(p_.shape, p_.rnd[3], 1.0f, true);
-        float gpitch = (p_st > -0.02f && p_st < 0.02f) ? 1.0f : std::exp2(p_st * (1.0f / 12.0f));
-        float spread = std::fabs(p_.rnd[0]) + std::fabs(p_.rnd[1]) + std::fabs(p_.rnd[2]) + std::fabs(p_.rnd[3]) +
-                       (p_.random_rate ? 0.35f : 0.12f);
-        if (spread > 1.0f)
-            spread = 1.0f;
+        float back_b, size_s, shape, gpitch, spread;
+        if (p_.cloud)
+        {
+            // Crescent fx_grain_spawn_one, Cloudy Granular branch
+            const float jr = p_.cl_jr;
+            float pos01 = clamp_f(p_.pos + (Randf() * 2.0f - 1.0f) * jr * 0.28f, 0.0f, 1.0f);
+            back_b = 24.0f + pos01 * (maxb - 48.0f);
+            size_s = p_.cl_size_s * (0.85f + Randf() * 0.30f);
+            shape = p_.shape;
+            gpitch = 1.0f + (Randf() * 2.0f - 1.0f) * jr * 0.04f;
+            spread = p_.stereo;
+        }
+        else
+        {
+            float sz_k = RndGrain(clamp_f(p_.size_k, 0.0f, 0.965f), p_.rnd[1], 0.65f, true);
+            float p_st = RndGrain(0.0f, p_.rnd[2], 24.0f, false);
+            float t_n = RndGrain(p_.time_n, p_.rnd[0], 0.85f, true);
+            back_b = 4.0f + t_n * (maxb - 8.0f);
+            size_s = SizeSeconds(sz_k, &rev);
+            shape = RndGrain(p_.shape, p_.rnd[3], 1.0f, true);
+            gpitch = (p_st > -0.02f && p_st < 0.02f) ? 1.0f : std::exp2(p_st * (1.0f / 12.0f));
+            spread = std::fabs(p_.rnd[0]) + std::fabs(p_.rnd[1]) + std::fabs(p_.rnd[2]) + std::fabs(p_.rnd[3]) +
+                     (p_.random_rate ? 0.35f : 0.12f);
+            if (spread > 1.0f)
+                spread = 1.0f;
+        }
         gpitch = clamp_f(gpitch, 0.125f, 4.0f);
         g.rp = (wp_ << 12) - (uint32_t)(back_b * 4096.0f);
         g.inc = (int32_t)((rev ? -gpitch : gpitch) * rscale * 4096.0f);

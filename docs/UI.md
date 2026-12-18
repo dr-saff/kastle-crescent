@@ -129,6 +129,16 @@ Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pu
 - **Shades [D]:** each mode in HI-FI (16-bit) and LO-FI (8-bit µ-law, twice the buffer length): GRANULAR, GRANULAR LO-FI,
   STRETCH, STRETCH LO-FI, LOOP DLY, LOOP DLY LO-FI. The LO-FI shade is the darker one.
 - X = TEXTURE, Y = STEREO spread. Dropped: PITCH, SMEAR (fixed), GRAIN RND (fixed low), Clouds' internal reverb.
+- **Implementation notes (M2, `dsp/cloudy.hpp`):**
+  - GRANULAR runs the Beady grain engine in Cloudy mode (as Crescent shares `fx_grain_*`), with a fixed 25 % grain
+    jitter, no feedback (FEEDBACK is DENSITY; noon = one grain per clock tick, as on Beady) and Y = pan spread.
+    Its LO-FI shade reuses Beady's SCORCH media (half-rate u-law, ~6 s, no wow/flutter).
+  - STRETCH / LOOP DLY LO-FI = Clouds-style 2:1 sample-hold into an 8-bit u-law buffer (2.98 s vs 1.49 s HI-FI).
+  - Y on STRETCH / LOOP DLY delays the right channel by up to 15 ms (squared law), since their output is mono.
+  - X: LP (resonance falls with FEEDBACK) ← flat at 0.375 → HP up to 0.75; the top quarter adds Clouds' stereo diffuser.
+  - LOOP DLY TIME uses Crescent's mirrored hybrid law (CCW half: 2 → 1/32 beat synced; CW half: 15 ms → max free);
+    the delay glides like tape. Frozen, TIME = loop start and SIZE = loop length (1 %–100 %, cubic).
+  - Changing shade or effect clears the buffer (~25 ms of silence).
 
 ### Ringy — gold (MODAL only)
 DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
