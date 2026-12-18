@@ -3,8 +3,8 @@
 Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects from
 [Crescent](https://github.com/dr-saff/crescent) (the FM-1 firmware), behind an FX-Wizard-style interface.
 
-> **Status: M2 done (untested on hardware).** Beady (orange) and Cloudy (white) are implemented and build to a
-> `.uf2`; the other effects and the global reverb are not ported yet. See the design docs below.
+> **Status: in progress.** Beady (orange, tested on hardware), Cloudy (white) and Ringy (gold) are implemented and
+> build to a `.uf2`; the other effects and the global reverb are not ported yet. See the design docs below.
 
 ## Effects (draft)
 | Effect | Colour | Shades (discrete variations) |

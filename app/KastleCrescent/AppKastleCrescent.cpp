@@ -84,6 +84,7 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         time_sh_trigger_ = true;
     const bool reset = reset_detect_.Process(Kastle2::hw.GetResetIn());
     const bool trig = Kastle2::hw.GetTriggerIn();
+    const bool trig_edge = trig_detect_.Process(trig);
     freeze_gate_ = trig;
 
     // De-interleave, process, mix
@@ -102,7 +103,16 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         return;
     }
     std::atomic_signal_fence(std::memory_order_acquire);
-    if (audio_effect_ == Effect::CLOUDY)
+    if (audio_effect_ == Effect::RINGY)
+    {
+        if (trig_edge)
+            ringy_.Strum();
+        if (reset)
+            ringy_.Damp();
+        ringy_.ApplyPending();
+        ringy_.Process(il, ir, ol, orr, size);
+    }
+    else if (audio_effect_ == Effect::CLOUDY)
     {
         if (clock)
             cloudy_.ClockTick();
@@ -207,7 +217,8 @@ void AppKastleCrescent::UiLoop()
 
     int32_t time = P(Pot::TIME)->GetValue();
     const int32_t time_mod = P(Pot::TIME_MOD)->GetValue();
-    time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FREE), time_mod);
+    if (effect_ != Effect::RINGY) // Ringy uses PITCH_1 as its 1 V/oct pitch input instead
+        time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FREE), time_mod);
     time += apply_pot_mod_attenuvert(cv_step_, time_mod);
 
     int32_t feedback = P(Pot::FEEDBACK)->GetValue();
@@ -224,7 +235,19 @@ void AppKastleCrescent::UiLoop()
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
-    if (effect_ == Effect::CLOUDY)
+    if (effect_ == Effect::RINGY)
+    {
+        kc::Ringy::Controls c;
+        c.damping = pot01(time);      // DAMPING
+        c.brightness = pot01(feedback); // BRIGHTNESS
+        c.structure = pot01(amount);  // STRUCTURE
+        c.position = pot01(x);        // POSITION
+        c.tune = pot01(y);            // TUNE (+-24 st, noon detent)
+        // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
+        c.note = 48.0f + 12.0f * static_cast<float>(Kastle2::hw.GetAnalogValue(CV_FREE)) / static_cast<float>(ADC_1V);
+        ringy_.SetControls(c);
+    }
+    else if (effect_ == Effect::CLOUDY)
     {
         kc::Cloudy::Controls c;
         c.time = pot01(time);         // POSITION / delay TIME
@@ -267,7 +290,9 @@ void AppKastleCrescent::StartEffect(Effect e)
     // shared pool can be re-initialised here. Init() zeroes the pool (~0.3 ms) and builds the engine's tables.
     switching_ = true;
     std::atomic_signal_fence(std::memory_order_seq_cst);
-    if (e == Effect::CLOUDY)
+    if (e == Effect::RINGY)
+        ringy_.Init(SAMPLE_RATE);
+    else if (e == Effect::CLOUDY)
         cloudy_.Init(g_pool, SAMPLE_RATE);
     else
         beady_.Init(g_pool, SAMPLE_RATE);

@@ -20,6 +20,7 @@
 #define KC_FASTDATA __attribute__((section(".time_critical.kc_lut")))
 #include "apps/KastleCrescent/dsp/beady.hpp"
 #include "apps/KastleCrescent/dsp/cloudy.hpp"
+#include "apps/KastleCrescent/dsp/ringy.hpp"
 
 namespace kastle2
 {
@@ -32,6 +33,7 @@ public:
     {
         BEADY,
         CLOUDY,
+        RINGY,
         COUNT
     };
 
@@ -47,6 +49,8 @@ public:
         {"BEADY", 4, {0xFFC080, 0xFFB000, 0xFF7000, 0xFF2800, 0, 0, 0, 0}},
         // Cloudy (white): GRANULAR, STRETCH (cool), LOOP DLY (warm); each LO-FI shade is the darker one
         {"CLOUDY", 6, {0xFFFFFF, 0x505050, 0xC0E0FF, 0x384858, 0xFFE0B0, 0x584830, 0, 0}},
+        // Ringy (gold): MODAL only
+        {"RINGY", 1, {0xFFD000, 0, 0, 0, 0, 0, 0, 0}},
     };
 
     void Init() override;
@@ -104,6 +108,7 @@ private:
     // DSP
     kc::Beady beady_;
     kc::Cloudy cloudy_;
+    kc::Ringy ringy_;
     volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs
     volatile bool switching_ = true;               ///< pool being re-initialised: audio passes dry signal
     volatile int32_t dry_wet_q15_ = 16384;
@@ -112,6 +117,7 @@ private:
     volatile bool reset_trigger_ = false;
     volatile bool freeze_gate_ = false;
     EdgeDetector reset_detect_ = EdgeDetector(EdgeDetector::Type::RISING);
+    EdgeDetector trig_detect_ = EdgeDetector(EdgeDetector::Type::RISING);
 
     // UI state
     Effect effect_ = Effect::BEADY;

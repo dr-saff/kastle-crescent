@@ -142,6 +142,10 @@ Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pu
 
 ### Ringy — gold (MODAL only)
 DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
+- **Implementation notes (M4, `dsp/ringy.hpp`):** 16 modes (Rings: up to 64), partials kept below fs/4 so high notes
+  have fewer modes; Q capped at 20 000 (longest ring ~1 min). Odd modes → left, even → right (Rings' out/aux).
+  On Ringy PITCH_1 is the pitch input, so it no longer modulates TIME (the PITCH_2 stepped S&H still does).
+  RESET also drops a strum still in the excitation filter. Estimated ~35–40 % of one core (not yet measured).
 
 ### Dryads — green / Tryads — turquoise (separate effects)
 - Shades = **body materials**, the part that doesn't morph well: Dryads 15 pairs from WOOD/SKIN/METAL/REED/TWIN-T,
