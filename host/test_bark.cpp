@@ -215,6 +215,25 @@ int main()
         CHECK(off > 9000 && on < off * 0.3, "rate: 5 kHz %.0f (off) vs %.0f (0.8)", off, on);
     }
 
+    // aliasing: HARD at high drive on a 7 kHz sine. The 5th harmonic (35 kHz) folds to 9 kHz; 2x oversampling
+    // must keep it well below the fundamental (rate reducer off). With the reducer on it is not oversampled.
+    {
+        auto alias_db = [&](float rate) {
+            b.Init(kSr);
+            C c;
+            c.mode = kc::Bark::HARD;
+            c.drive = 0.6f;
+            c.rate = rate;
+            b.SetControls(c);
+            std::vector<int16_t> r;
+            Run(b, 22000, [](size_t i) { return Sine(i, 7000, 0.5f); }, 1, &r);
+            return 20.0 * std::log10(Bin(r, 11000, 8800, 9000) / Bin(r, 11000, 8800, 7000));
+        };
+        const double os = alias_db(0.0f);
+        std::printf("  HARD 7 kHz: 9 kHz alias %.1f dB re fundamental\n", os);
+        CHECK(os < -24.0, "oversampled alias %.1f dB", os);
+    }
+
     // crush bits: at full AMOUNT only a few levels are left
     {
         b.Init(kSr);

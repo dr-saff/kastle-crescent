@@ -91,6 +91,10 @@ public:
             phase_[c] = 0;
             hold_[c] = 0;
             dc_x_[c] = dc_y_[c] = 0;
+            for (int k = 0; k < 4 * kOsM; ++k)
+                os_x_[c][k] = os_o_[c][k] = 0;
+            for (int k = 0; k < kOsM; ++k)
+                os_e_[c][k] = 0;
         }
     }
 
@@ -232,7 +236,9 @@ public:
                     hp2_[ch] += mul15(x * 256 - hp2_[ch], p.tone_a);
                     x -= hp2_[ch] >> 8;
                 }
-                hold_[ch] = Shape(ch, x);
+                // 2x oversampled shaping (the curves' harmonics would otherwise fold back as aliasing), except
+                // BITCRUSH and while the rate reducer runs, whose aliasing is the point
+                hold_[ch] = (p.step == 65536 && p.mode != CRUSH) ? Oversampled(ch, x) : Shape(ch, x);
                 const int32_t y = Post(ch, hold_[ch]);
                 sum_out += (uint32_t)(y < 0 ? -y : y);
                 Store(ch ? out_r : out_l, i, y, gi);
@@ -379,6 +385,40 @@ private:
         }
     }
 
+    // 19-tap half-band (Kaiser 5): side taps c1..c5 in Q16, centre 0.5. -56 dB from 0.35 fs.
+    static constexpr int kOsM = 5;
+    static constexpr int32_t kHb[kOsM] = {20301, -5394, 1985, -600, 85};
+
+    /// 2x: interpolate (half-band), shape both phases, decimate (half-band). Latency 9 samples.
+    inline int32_t Oversampled(int ch, int32_t x)
+    {
+        using bark_detail::clamp_i;
+        // input history, doubled ring so the last 2M samples are contiguous: h[0] = newest
+        int &xi = os_xi_[ch];
+        xi = xi == 0 ? 2 * kOsM - 1 : xi - 1;
+        os_x_[ch][xi] = os_x_[ch][xi + 2 * kOsM] = x;
+        const int32_t *h = &os_x_[ch][xi];  // h[t] = x[N - t]
+        const int32_t even = h[kOsM];       // x[N - M]
+        int32_t acc = 0;
+        for (int j = 1; j <= kOsM; ++j)     // x[N-M+j] + x[N-M-j+1]
+            acc += kHb[j - 1] * (h[kOsM - j] + h[kOsM + j - 1]);
+        const int32_t odd = clamp_i(acc >> 15, -65536, 65536);
+        // shaped history: o ring (2M, doubled), e ring (M)
+        int &oi = os_oi_[ch];
+        oi = oi == 0 ? 2 * kOsM - 1 : oi - 1;
+        const int32_t se = Shape(ch, even), so = Shape(ch, odd);
+        os_o_[ch][oi] = os_o_[ch][oi + 2 * kOsM] = so;
+        int &ei = os_ei_[ch];
+        ei = ei == 0 ? kOsM - 1 : ei - 1;
+        os_e_[ch][ei] = se;
+        const int32_t *o = &os_o_[ch][oi];          // o[t] = o[K - t]
+        const int32_t e_mid = os_e_[ch][(ei + kOsM - 1) % kOsM];  // e[K - (M - 1)]
+        int32_t dacc = 0;
+        for (int j = 1; j <= kOsM; ++j)  // o[K-M+j] + o[K-M+1-j]... = o[t = M - j] + o[t = M - 1 + j]
+            dacc += kHb[j - 1] * (o[kOsM - j] + o[kOsM - 1 + j]);
+        return clamp_i((e_mid >> 1) + (dacc >> 16), -32767, 32767);
+    }
+
     /// post-LP tone + DC blocker (asymmetric curves make DC)
     inline int32_t Post(int ch, int32_t y)
     {
@@ -405,6 +445,8 @@ private:
     volatile bool pending_dirty_ = false;
     int32_t hp1_[2] = {}, hp2_[2] = {}, lp_[2] = {}, sag_[2] = {}, phase_[2] = {}, hold_[2] = {};
     int32_t dc_x_[2] = {}, dc_y_[2] = {};
+    int32_t os_x_[2][4 * kOsM] = {}, os_o_[2][4 * kOsM] = {}, os_e_[2][kOsM] = {};
+    int os_xi_[2] = {}, os_oi_[2] = {}, os_ei_[2] = {};
     float gain_ = 1.0f, gain_target_ = 1.0f, env_in_ = 0.0f, env_out_ = 0.0f;
 };
 
