@@ -24,7 +24,7 @@
 | Ringy (`crescent/rings_wrap.cc` → MI Rings) | MI Rings (MIT), float | modal resonator design | Q15/Q31 port of the modal bank (fewer modes: 24 → ~16), single voice |
 | Dryads / Tryads (`lib/osc_dryad.h`, `lib/osc_tryad.h`) | original, float | complete design: material tables, CdS vactrol governors, morph path | Q4.27 waveguides + SVF; the most numerically sensitive (high-Q feedback) |
 | Sap (`lib/fx_sap.h`) | original, float (~42 KiB state) | 5 mode designs, knob tables | Q15 rewrite; the sin/cos tables become `qmath` LUTs |
-| Distort/"Bark" (`crescent/fx.c`) | original, float | transfer curves, mode set | easy: a Q15 waveshaper per mode, using LUTs |
+| Bark (`crescent/fx.c`: 6 distort/crush modes + DRYAD triode/fold drive; the ring-mod page is dropped) | original, float | transfer curves, mode set | easy: a Q15 waveshaper per mode, using LUTs; the DRYAD mode needs a rail-sag follower |
 | Tape Delay / Ping Pong (`crescent/fx.c`) | original | wear/flutter model, unified TIME law | easy; the FX Wizard delay engine already does most of it in q15 |
 | Clouds reverb (`lib/clouds_reverb.h` → MI Clouds `Reverb`) | MI (MIT), float | topology (4 allpass diffusers + 2 delay loops), FxEngine | Q15 port; MI's FxEngine already stores 16-bit samples in its buffer |
 | `lib/fastmath.h` | original | the approximation ideas | replaced by Kastle's `common/dsp/math/qmath.hpp` |
@@ -45,8 +45,8 @@ EEPROM, LEDs), `qmath`, `MultiCore`, the audio driver, and the **FX Wizard app a
 | Cloudy Granular | 8–14 % | — | pool |
 | Cloudy Looping Delay | 5–8 % | — | pool |
 | Cloudy Stretch | 12–18 % | — | pool |
-| Cloudy Spectral | 5 % (overlap-add) | 30–45 % (1024–2048-pt FFT) | ~40 KB |
-| Ringy (16 modes, single voice) | 25–40 % | (can split modes onto core 1) | ~8 KB |
+| Cloudy Spectral (**deferred**) | 5 % (overlap-add) | 30–45 % (1024–2048-pt FFT) | ~40 KB |
+| Ringy (MODAL only, 16 modes, single voice) | 25–40 % | (can split modes onto core 1) | ~8 KB |
 | Dryad | 15–20 % | — | ~9 KB |
 | Tryad | 22–30 % | — | ~13 KB |
 | Sap (worst mode) | 15–25 % | — | ≤ 42 KB |
@@ -57,7 +57,7 @@ EEPROM, LEDs), `qmath`, `MultiCore`, the audio driver, and the **FX Wizard app a
 helper. When REVERB = 0 the reverb is bypassed. Hot loops go in RAM with `FASTCODE`; no float in the audio
 path except during initialisation and control-rate (~1 kHz) parameter computation.
 
-**Risk ranking:** Cloudy Spectral > Ringy > Tryad > reverb + heavy effect running together. Mitigations: smaller FFT,
+**Risk ranking** (Cloudy Spectral is deferred): Ringy > Tryad > reverb + heavy effect running together. Mitigations: smaller FFT,
 fewer modes, running some engines at 22 kHz with decimation (a Clouds-like lo-fi character, which suits the
 "cold" sound).
 
@@ -85,10 +85,10 @@ re-initialised on every effect change (only one effect runs at a time):
   third-party UF2s).
 
 ## Milestones
-1. **M0 — Skeleton:** an FX Wizard clone renamed, with the new pot map, MODE/shade gestures and LED colours; Delay
-   (reusing FX Wizard's delay) + Bark. Proves the UI on hardware.
+1. **M0 — Skeleton:** an FX Wizard clone renamed, with the new pot map (including the SHIFT+MODE layer patched into
+   Base), shade/effect gestures and LED colours; Delay (reusing FX Wizard's delay) + Bark. Proves the UI on hardware.
 2. **M1 — Global reverb** on core 1, with CPU profiling (GPIO toggle / cycle counter).
 3. **M2 — Beady + Cloudy Granular/Loop/Stretch** (shared grain pool).
 4. **M3 — Sap, Dryad, Tryad.**
 5. **M4 — Ringy.**
-6. **M5 — Cloudy Spectral** (if the budget allows).
+6. **Later — Cloudy Spectral** (deferred by decision; only if the CPU budget allows).

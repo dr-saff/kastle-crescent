@@ -6,19 +6,22 @@ Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects f
 > **Status: design phase.** No firmware yet. See the design docs below.
 
 ## Effects (draft)
-| Effect | Colour | Variations (shades) |
+| Effect | Colour | Shades (discrete variations) |
 |---|---|---|
-| Beady | orange | grain shapes: decay, bell, swell, rectangle |
-| Cloudy | white | granular, stretch, looping delay, spectral |
-| Ringy | gold | excitation positions (or models) |
-| Dryad / Tryad | green / turquoise | body-material combinations |
-| Bark | brown | 6 distortion/crush curves |
+| Beady | orange | quality: COLD, SUNNY, TAPE, SCORCH |
+| Cloudy | white | GRANULAR, STRETCH, LOOP DLY (SPECTRAL deferred) |
+| Ringy | gold | MODAL |
+| Dryads | green | 15 body pairs |
+| Tryads | turquoise | 17 body triples |
+| Bark | brown | S-CURVE, HARD CLIP, FOLDBACK, TRI CLIP, SHRED, BITCRUSH, DRYAD |
 | Sap | purple | LATEX, WOUND, CONE, SLICE, BURL |
-| Delay | blue (tbd) | tape, ping pong |
+| Delay | red | TAPE, PING PONG |
 
-Every effect has the same controls: TIME / FEEDBACK / AMOUNT (meaning depends on the effect) with their three MOD
-attenuverters; SHIFT+STEREO = **global one-knob reverb**; SHIFT+FILTER = **dry/wet**. LFO, rungler,
-tempo/rhythm, input/output gain and patch points work as in FX Wizard.
+Every effect has the same controls: TIME / FEEDBACK / AMOUNT (meaning depends on the effect) with three MOD attenuverters,
+plus two more effect parameters on SHIFT+FEEDBACK (X, tone family) and SHIFT+FEEDBACK MOD (Y, stereo family).
+SHIFT+MODE+FEEDBACK MOD = **global one-knob reverb**, SHIFT+MODE+FEEDBACK = **dry/wet**. MODE / MODE→SHIFT step
+shades forwards/backwards; holding SHIFT+MODE for 2 s changes the effect. LFO, rungler, tempo/rhythm, input/output gain
+and patch points work as in FX Wizard.
 
 ## Docs
 - [docs/UI.md](docs/UI.md): control map, colours/shades, mappings for each effect, open questions.

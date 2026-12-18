@@ -1,234 +1,183 @@
 # Kastle Crescent — UI decisions
 
-Status: **design draft v0.1** (nothing implemented yet). Decisions marked **[D]** are settled;
-**[P]** are proposals waiting for sign-off; **[Q]** are open questions.
+Status: **design draft v0.2**. **[D]** = decided, **[P]** = proposal waiting for sign-off, **[Q]** = open question.
 
-## 1. Principles
+## 1. Principles **[D]**
 
-1. **FX Wizard muscle memory.** Anything that is not effect-specific stays where FX Wizard puts it:
-   the LFO, the rungler/pattern generator, tempo/rhythm, input/output gain, patch points, button gestures. **[D]**
-2. **Same 3 + 3 + 2 controls for every effect.** Three effect-specific knobs (TIME, FEEDBACK, AMOUNT),
-   three modulation attenuverters (one per knob), and two global controls (REVERB, DRY/WET). **[D]**
-3. **Colour = effect, shade = variation.** Fewer effects than FX Wizard's 9; each owns a hue, and its
-   variations (modes, grain shapes, bodies…) are shades of that hue. **[D]**
-4. **No reverb effect.** One Clouds/Beads-style one-knob reverb sits on the output of every effect. **[D]**
-5. Controls an effect cannot fit are **fixed to a good default, folded into a macro, or become a shade**,
-   never hidden behind extra button + pot combinations. **[D]**
+1. **Keep FX Wizard's layout.** Everything that isn't effect-specific stays where FX Wizard has it: the LFO and
+   rungler, tempo/rhythm, input/output gain, the patch points.
+2. **Every effect uses the same 5 + 3 + 2 controls.** Five effect parameters (TIME, FEEDBACK, AMOUNT + two SHIFT
+   parameters X and Y), three attenuverters (for TIME, FEEDBACK, AMOUNT), and two global controls (REVERB, DRY/WET).
+3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
+   smoothly (modes, body materials, recording quality). Anything continuous goes on a knob.
+4. **No reverb effect.** A Clouds/Beads-style one-knob reverb follows every effect.
+5. Controls an effect can't fit get a good fixed default.
 
-## 2. Global control map
+## 2. Control map — summary table
 
-The panel labels stay FX Wizard's. "A/B/C" are the effect-specific parameters from §5.
+"Label" is the existing FX Wizard panel print.
 
-| Pot | NORMAL (FX Wizard → Kastle Crescent) | SHIFT (FX Wizard → Kastle Crescent) |
-|---|---|---|
-| POT_1 | TIME MOD → **A MOD** (attenuverter for TIME) | INPUT GAIN → *unchanged* |
-| POT_2 | FEEDBACK MOD → **B MOD** (attenuverter for FEEDBACK) | STEREO → **REVERB** (one-knob global reverb) |
-| POT_3 | LFO MOD → *unchanged* | RHYTHM → *unchanged* |
-| POT_4 | AMOUNT → **C** (effect parameter, see §5) | AMOUNT MOD → **C MOD** (attenuverter for AMOUNT) |
-| POT_5 | TIME → **A** (effect parameter) | OUTPUT GAIN → *unchanged* |
-| POT_6 | FEEDBACK → **B** (effect parameter) | FILTER → **DRY/WET** |
-| POT_7 | LFO (rate/shape) → *unchanged* | TEMPO → *unchanged* |
+| Pot (label) | NORMAL | SHIFT | SHIFT + MODE |
+|---|---|---|---|
+| POT_1 (TIME MOD) | **TIME MOD** (attenuverter) | INPUT GAIN | — (free) |
+| POT_2 (FEEDBACK MOD) | **FEEDBACK MOD** (attenuverter) | **Y**: effect parameter, "stereo" family | **REVERB** (one knob) |
+| POT_3 (LFO MOD) | LFO MOD | RHYTHM | — (free) |
+| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter) | — (free) |
+| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | — (free) |
+| POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **X**: effect parameter, "filter / colour" family | **DRY/WET** |
+| POT_7 (LFO) | LFO | TEMPO | — (free) |
 
-MODE layer (MODE held + pot): POT_7 = SWING, unchanged. No other MODE + pot combinations. **[D]**
+MODE + POT_7 = SWING (unchanged).
+
+**Naming rule for X and Y [P]:** X sits on the FILTER print, so it is always the effect's **tone / texture /
+colour** parameter. Y sits on the STEREO print, so it is its **stereo / spread / randomness** parameter
+whenever the effect has one. That keeps the panel labels meaningful across effects.
+
+### Effect parameters at a glance (with Cloudy Spectral deferred)
+
+| Effect (colour) | TIME | FEEDBACK | AMOUNT | X (SHIFT+FEEDBACK) | Y (SHIFT+FB MOD) | Shades | TRIG IN |
+|---|---|---|---|---|---|---|---|
+| **Beady** (orange) | TIME + SIZE macro; fully CW = delay mode | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
+| **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY (×HI-FI/LO-FI **[P]**) | Freeze |
+| **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
+| **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | 15 body pairs | Cycle burst / freeze |
+| **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | 17 body triples | Cycle burst / freeze |
+| **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — **[Q]** |
+| **Sap** (purple) | per mode (below) | per mode | per mode | per mode's 4th knob | WIDTH | LATEX · WOUND · CONE · SLICE · BURL | Hold (freeze the internal modulators) |
+| **Delay** (red) | TIME (hybrid sync/free) | FEEDBACK | WEAR (Tape) / SKEW (Ping Pong) | TONE | WIDTH | TAPE · PING PONG | Freeze (infinite repeat) |
+
+Global, all effects: **REVERB** = SHIFT+MODE+POT_2, **DRY/WET** = SHIFT+MODE+POT_6.
 
 ### Attenuverters **[D]**
-- Noon = no modulation; clockwise = positive depth, counter-clockwise = inverted. A centre dead zone
-  (about ±3 %) so "off" is easy to find.
-- The source is the same one FX Wizard routes to that MOD knob (internal LFO / rungler plus the matching
-  patch input). Kastle Crescent changes only the destination.
-- Modulation is added to the knob position, then clamped to 0–1, before the parameter's own curve.
+- Noon = off (±3 % dead zone); clockwise = positive depth; counter-clockwise = inverted.
+- The source is FX Wizard's for that knob (internal LFO / rungler + the matching patch input); only the destination changes.
+- **X, Y, REVERB and DRY/WET have no attenuverter.** FW 1.7's assignable LFO-MOD destinations could target them later. **[Q]**
 
-### What we give up
-- **DRY/WET cannot be modulated** (FX Wizard's AMOUNT could). FW 1.7's assignable LFO MOD destinations
-  may bring it back as one of the destinations. **[Q]**
-- **STEREO width and FILTER are gone.** Every effect gets a fixed, well-chosen stereo image; the
-  reverb provides the space. Bark keeps an internal tone at a fixed setting.
+### REVERB (SHIFT+MODE+POT_2) **[P]**
+A one-knob Beads-style macro. 0 = bypassed (no CPU). Turning up first raises the send, then over the top half
+lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry and the wet signal.
 
-### REVERB (SHIFT + POT_2) **[P]**
-One knob, Beads-style macro: 0 = off (bypassed, saves CPU), then send amount rises first, and in the
-second half the decay and diffusion lengthen while high damping opens a little. It sits after DRY/WET,
-so it also adds space to the dry signal, which is how Beads' reverb works. It is fed from the effect output
-**and** the dry path, so a fully dry setting can still have reverb.
+## 3. Buttons
 
-## 3. Buttons and effect/shade selection **[P]**
+| Gesture | Action | Status |
+|---|---|---|
+| **MODE tap** (< 1.5 s, no pot touched) | **Next shade** | **[D]** |
+| **MODE held, tap SHIFT** | **Previous shade** (MODE pressed first) | **[D]** |
+| **SHIFT + MODE held 2 s**, no pot touched | **Next effect**. Each effect remembers its shade. | **[D]** |
+| SHIFT held, tap MODE (SHIFT pressed first) | Tap tempo (unchanged) | [D] |
+| SHIFT + MODE + POT_2 / POT_6 | REVERB / DRY/WET. Touching a pot cancels the 2 s effect change. | [D] |
+| MODE + POT_7 | SWING (unchanged) | [D] |
+| SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[P]** |
+| SHIFT + MODE held 10 s | Clear memory (unchanged) | [D] |
+| MODE held > 1 s alone | MIDI learn (Base). **[P]** Move it to 3 s so a slow "MODE then SHIFT" for previous shade doesn't start learning. | [P] |
 
-| Gesture | Action |
-|---|---|
-| MODE tap (< 1.5 s, no pot touched) | Next **shade** of the current effect (wraps). This is the frequent action, so it gets the fast gesture. |
-| **SHIFT long press alone** (≥ 0.8 s, released without touching a pot or MODE) | Next **effect** (wraps). Each effect remembers its last shade. |
-| MODE CV input | Selects the **shade** within the current effect (FX Wizard's CV selects the mode). Sweeping it with the LFO steps through bodies, grain shapes, etc. |
-| MODE held + POT_7 | SWING (unchanged). |
-| MODE hold > 1 s | MIDI learn (Base, unchanged). |
-| SHIFT held + MODE taps | Tap tempo / MIDI channel taps (Base, unchanged). |
-| SHIFT + MODE hold 2 s / 10 s | Settings / clear memory (Base, unchanged). |
+The **press order** tells "previous shade" (MODE first, then SHIFT) apart from tap tempo (SHIFT first,
+then MODE).
 
-Gestures already taken in Base and FX Wizard (checked in the SDK source): MODE tap = next mode (FX Wizard
-`kModeShortPressUnder` = 1.5 s); MODE hold > 1 s = MIDI learn; SHIFT + MODE hold 2 s = settings
-(`kBaseTicksEnterSettings`). So **"long press SHIFT+MODE" is not available**. **SHIFT pressed on its own and
-released without touching anything else is not used by Base**, which leaves it free for switching effects.
+Implementation notes (from the SDK source): FX Wizard's short-press window is `kModeShortPressUnder` = 1.5 s;
+Base enters settings at `kBaseTicksEnterSettings` = 2 s and starts MIDI learn after 1 s on MODE. A
+**SHIFT+MODE pot layer doesn't exist** in Base (holding both stays in the SHIFT layer), so we need a small patch
+to `Base::LayersHandling` that adds a `SHIFT_MODE` layer, moves settings to 5 s and MIDI learn to 3 s. That patch
+is kept as a patch file applied to the vendored SDK.
 
-Why this split: shade counts can grow (Dryad bodies ≈ 10, Tryad's 17-stop path, Bark 6), and cycling 10 shades
-with a "hold" gesture would be tedious. Switching effects is rarer, so it gets the slower gesture.
-
-Alternatives considered: (a) one flat list of all variants (≈ 40, too long to cycle); (b) double-tapping MODE for
-the effect (delays every single tap by about 250 ms); (c) a pot range for picking shades (breaks "no mode + pot
-combos").
-
-Freeze / trigger actions use the **TRIG input** per effect (§5) and not a button combo.
-**[Q]** Is TRIG IN free in FX Wizard's patch-point use, or does it already drive the rungler clock?
+**MODE CV input [P]:** selects the shade within the current effect (in FX Wizard it selects the mode). This works well
+for stepping through Dryad/Tryad bodies with the LFO.
 
 ## 4. LEDs and colours
 
-Three WS2812 RGB LEDs. **[P]** LED 1 = effect colour at the current shade; LED 2 and LED 3 keep FX
-Wizard's roles (LFO / tempo).
+Three WS2812 RGB LEDs. LED 1 = effect colour at the current shade; LED 2/3 keep FX Wizard's roles (LFO / tempo).
+About 4–5 shades per hue can be told apart, so for larger sets the hue is a family hint and **after every
+shade change LED 2/3 flash the shade number** (Base's `FlashNumber`, already used for MIDI channels). An effect
+change flashes all three LEDs in the new hue.
 
-**How many shades can you tell apart?** On a WS2812 about **4–5 shades per hue** are reliably distinguishable
-(brightness plus a small hue/saturation shift). For larger sets the shade colour is a *family hint* rather
-than an exact ID, and the exact index is shown when it changes: **after a shade change, LED 2 and LED 3
-flash the shade number** using Base's existing `FlashNumber` (already used for MIDI channels), then
-return to LFO/tempo. Effect changes flash all three LEDs in the new effect's hue.
-
-| Effect | Hue **[D]** | Shades |
+| Effect | Hue | Shades |
 |---|---|---|
 | Beady | orange | 4 |
-| Cloudy | white | 4 |
-| Ringy | gold | 4 |
-| Dryad | green | up to 10 (body pairs) |
-| Tryad | turquoise | up to 10 (stops on the 17-stop path) |
-| Bark | brown | 6 |
+| Cloudy | white | 3 (6 with LO-FI) |
+| Ringy | gold | 1 |
+| Dryads | green | 15 |
+| Tryads | turquoise | 17 |
+| Bark | brown (shown as dim amber/red-orange; hand-tuned against Beady) | 7 |
 | Sap | purple | 5 |
-| Delay | **blue [P]** | 2–3 |
+| Delay | **red** | 2 |
 
-Notes:
-- WS2812 LEDs can't show "brown", and dim white looks grey. Shades are therefore done with
-  **brightness plus a slight hue/saturation shift**, never brightness alone. Bark's brown is shown as
-  dim amber/red-orange. It must look clearly different from Beady's orange, so we hand-tune the colours on real hardware.
-- White shades: cool white → neutral → warm white → white with a faint lavender tint.
-- Gold and orange are close; gold leans yellow.
-- **[Q]** The brief says "7 effects" but lists Dryad and Tryad as separate colours (8 hues). Two options:
-  (1) **8 effects**, as in the table; (2) one **Dryad-Tryad** effect whose shades run from green (2-body)
-  to turquoise (3-body), which keeps the count at 7. Proposal: (2), because both share the same knob mapping.
+Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pure red.
 
-## 5. Per-effect mappings
-
-A = TIME (POT_5), B = FEEDBACK (POT_6), C = AMOUNT (POT_4). "Dropped" means the control is fixed at the
-default shown, unless noted otherwise.
+## 5. Per-effect details
 
 ### Beady — orange
-| Pot | Parameter | Note |
-|---|---|---|
-| A TIME | **TIME + SIZE macro** | Position in the buffer, with grain size scaling along (short times → small grains). |
-| B FEEDBACK | **FEEDBACK** **[P]** | The brief had FEEDBACK = DENSITY, which duplicates C. Beady's native 4th knob is FEEDBACK. |
-| C AMOUNT | **DENSITY** | Below noon = random grains, above noon = regular (Beads behaviour). |
-| Shades | Grain shape: DECAY, BELL, SWELL, RECTANGLE | |
-| Dropped | PITCH (0 st), quality fixed to *cold* (clean digital), SIZE as its own control | |
-| TRIG IN | Freeze buffer (gate) / trigger a grain in *trigger* density mode | |
+- **TIME + SIZE macro:** forward grains get longer as TIME increases, and **fully CW crossfades into delay mode**,
+  as on Crescent (SIZE ≥ 97 %). Reverse grains (Crescent's SIZE < 33 %) are dropped.
+- **DENSITY:** CCW = regular, CW = random. Crescent's noon `NOTE` seeding becomes "grains seeded from TRIG"
+  when TRIG is patched and Freeze is off **[P]**.
+- **Shades = recording quality:** COLD (44 kHz 16-bit), SUNNY (33 kHz 12-bit), TAPE (22 kHz 16-bit soft-clip),
+  SCORCH (22 kHz µ-law + wow/flutter). The lower-rate qualities cost less CPU and give longer buffers.
+- Dropped: PITCH (0 st).
 
-**[Q]** In Crescent, Beady's delay mode is reached with SIZE fully clockwise. With SIZE folded into the
-TIME macro, should A fully clockwise enter delay mode, or do we drop delay mode (Delay covers it)?
-
-### Cloudy — white
-Each shade is one Clouds mode, and the pots follow that mode's own first three controls (K1/K2/K3 in
-Crescent), so the knob meanings stay faithful to Clouds.
-
-| Shade | A TIME | B FEEDBACK | C AMOUNT |
+### Cloudy — white (SPECTRAL deferred)
+| Shade | TIME | FEEDBACK | AMOUNT |
 |---|---|---|---|
 | GRANULAR | POSITION | DENSITY | SIZE |
 | STRETCH | POSITION | FEEDBACK | SIZE |
-| LOOPING DELAY | TIME | FEEDBACK | SIZE |
-| SPECTRAL | SLOT | BLUR | WARP |
+| LOOP DLY | TIME | FEEDBACK | SIZE |
+- X = TEXTURE, Y = STEREO spread. Dropped: PITCH, SMEAR (fixed), GRAIN RND (fixed low), Clouds' internal reverb.
+- **[P]** Add HI-FI / LO-FI (8-bit µ-law) as shades: 6 in total. LO-FI also doubles buffer length.
 
-- Dropped: PITCH (0 st), TEXTURE (fixed per mode: ~0.5; spectral ~0.3), Clouds' internal reverb (we use
-  the global one), BLEND/spread (fixed).
-- TRIG IN: **freeze** (gate). In SPECTRAL, a rising edge also captures a new spectral slot.
-- **[Q]** SPECTRAL is the most CPU-hungry engine (a fixed-point FFT on core 1). It might ship later, or with a
-  smaller FFT (1024 points) — see PORTING.md.
+### Ringy — gold (MODAL only)
+DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
 
-### Ringy — gold
-| Pot | Parameter |
-|---|---|
-| A TIME | **DAMPING** |
-| B FEEDBACK | **BRIGHTNESS** |
-| C AMOUNT | **STRUCTURE** |
-| Shades | **POSITION**: 4 fixed excitation positions (0.1, 0.3, 0.5, 0.75) |
-| Dropped | Model fixed to MODAL, polyphony 1 (CPU) |
-| PITCH_1 input | 1 V/oct resonator tuning (Kastle's calibrated fast pitch ADC); with nothing patched, tuning = C3 |
-| TRIG IN | Strum (excite with the input signal, Rings style) |
-
-**[Q]** Shades as POSITION (as briefed) or as **models** (MODAL / SYMPATHETIC / STRING / FM VOICE)?
-The models sound much more different from each other than positions do. Middle ground: 4 shades =
-4 models, with POSITION fixed at 0.3 or tied to the LFO.
-
-### Dryad — green / Tryad — turquoise
-Coupled 2-body (Dryad) and 3-body (Tryad) physical-model resonators excited by the input.
-
-| Pot | Parameter |
-|---|---|
-| A TIME | **RATIO** (Body B/A pitch ratio: −12…+24 st, +7 st at noon) |
-| B FEEDBACK | **DRIVE** |
-| C AMOUNT | **COUPLE + FILTER macro**: coupling rises over the whole range, the body filter opens over the top half |
-| Shades | Body combinations (MORPH stops). Dryad: all **10 mixed pairs** of the 5 materials (WOOD, SKIN, METAL, REED, TWIN-T). Tryad: 10 hand-picked stops from its 17-stop 3-material path |
-| Dropped | MORPH (as a continuous control, it becomes the shades), CYCLE (fixed ~0.20) |
-| PITCH_1 input | Body A fundamental (1 V/oct) |
-| TRIG IN | Freeze / CYCLE burst |
+### Dryads — green / Tryads — turquoise (separate effects)
+- Shades = **body materials**, the part that doesn't morph well: Dryads 15 pairs from WOOD/SKIN/METAL/REED/TWIN-T,
+  Tryads 17 triples (Crescent's MORPH stops, made discrete).
+- TIME = RATIO, FEEDBACK = DRIVE, AMOUNT = COUPLE, X = FILTER, Y = CYCLE amount (pluck → sustain → vactrol → chaos).
+- PITCH_1 = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
 
 ### Bark — brown
-**[Q] Assumption:** "Bark" is Crescent's **DISTORT** suite (Typhon-inspired distortion + bitcrush).
-Please confirm, or tell us which effect it is.
-
-| Pot | Parameter |
-|---|---|
-| A TIME | **RATE**: sample-rate reduction (period = "time"), off at fully counter-clockwise |
-| B FEEDBACK | **BIAS**: asymmetry / even harmonics (new, cheap). On the BITCRUSH shade: **BITS** |
-| C AMOUNT | **DRIVE** |
-| Shades | S-CURVE, HARD CLIP, FOLDBACK, TRI CLIP, SHRED, BITCRUSH |
-| Dropped | TONE (as briefed; a fixed gentle post-LPF stays in), LEVEL (automatic gain compensation) |
+Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped.** All 7 drive modes become shades.
+- TIME = RATE: a sample-rate reducer before every mode (off at CCW); on BITCRUSH this is its native RATE.
+- FEEDBACK = BIAS (FOLD on DRYAD).
+- AMOUNT = DRIVE (BITCRUSH: BITS). LEVEL is replaced by automatic gain compensation.
+- X = TONE: you asked to drop the filter, but now that there's a slot for it, **[Q] keep TONE or leave X fixed?**
+- Y = SPREAD: amount of L/R opposing bias (Crescent's BIAS is already stereo-opposed; this separates depth from spread).
 
 ### Sap — purple
-Five shades = Sap's five modes. The pots map to that mode's first three knobs in Crescent; the 4th knob is
-fixed or folded in.
-
-| Shade | A TIME | B FEEDBACK | C AMOUNT | 4th knob |
+| Shade | TIME | FEEDBACK | AMOUNT | X |
 |---|---|---|---|---|
-| LATEX | CENTER | SELF-PM | X-FM | DAMP fixed 0.5 |
-| WOUND | RATE (Crescent K4) | RESO | GHOST | CENTER fixed 0.5 (move it with the LFO via A MOD) |
-| CONE | FREQ | BIAS | INDEX | WAVE fixed (sine) |
-| SLICE | DRIFT | STARVE | CHAOS | SPUTTER = TRIG IN density |
-| BURL | SPIN | VORTEX | MORPH | WHIP fixed 0.5 |
+| LATEX | CENTER | SELF-PM | X-FM | DAMP |
+| WOUND | RATE | RESO | GHOST | CENTER |
+| CONE | FREQ | BIAS | INDEX | WAVE |
+| SLICE | DRIFT | STARVE | CHAOS | SPUTTER |
+| BURL | SPIN | VORTEX | MORPH | WHIP |
+Rule: TIME = the rate-like control, FEEDBACK = resonance/self-interaction, AMOUNT = depth, X = the remaining
+4th knob. Y = WIDTH for all shades.
 
-Rule of thumb: TIME gets the rate-like control, FEEDBACK the resonance or self-interaction, AMOUNT the depth.
-**[Q]** Sap is the effect the brief left open: is this mapping close to what you want?
+### Delay — red
+| Shade | TIME | FEEDBACK | AMOUNT | X | Y |
+|---|---|---|---|---|---|
+| TAPE | TIME | FEEDBACK (0–110 %) | WEAR (drive rises with it) | TONE | WIDTH |
+| PING PONG | TIME | FEEDBACK | SKEW (L/R time offset, new) **[P]** | TONE | WIDTH |
+TIME uses Crescent's mirrored hybrid law: tempo-synced divisions on the left of noon, free time on the right.
 
-### Delay — blue [P]
-| Shade | A TIME | B FEEDBACK | C AMOUNT |
-|---|---|---|---|
-| TAPE | TIME (free or synced to tempo) | FEEDBACK | WEAR (wow/flutter + saturation) |
-| PING PONG | TIME | FEEDBACK | WIDTH → spread between L/R taps |
-| (optional) DUB | TIME | FEEDBACK | DRIVE in the feedback loop + darker filter |
-
-- TIME uses Crescent's unified delay TIME behaviour: synced divisions of the Kastle tempo, with free time
-  between the detents.
-- TRIG IN: clear buffer (or "infinite hold" gate).
-- **[Q]** Colour (blue suggested) and which delay variants.
-
-## 6. Patch points **[D]**
-Unchanged from FX Wizard (LFO tri/pulse out, ENV, CV/GATE/SYNC, TRIG, RESET, PITCH inputs, MIDI).
-Additions, only where FX Wizard leaves a jack unused:
-- **PITCH_1** → resonator pitch for Ringy, Dryad and Tryad (1 V/oct); in the other effects it adds to A via A MOD.
-- **ENV out** → envelope follower of the wet signal (useful for ducking or patching back).
-- **TRIG IN** → per-effect action (freeze / strum / clear) as listed in §5.
+## 6. Trigger input (TRIG IN)
+The trigger input's default meaning is **freeze** (gate high = frozen). Some effects have no buffer to freeze, so they get the closest equivalent:
+- **Freeze** (Beady, Cloudy): stop writing to the buffer; grains keep playing from the frozen audio.
+- **Freeze on Delay** = infinite repeat: feedback is locked at 100 % with no loss and the input is muted. Lift the gate and the
+  repeats decay normally again.
+- **Strum** (Ringy): a trigger *plucks* the resonator. Rings excites its modes with an internal impulse, so
+  it rings at the PITCH_1 pitch even without input audio (like Rings' STRUM jack).
+- **Cycle burst** (Dryads/Tryads): kicks the vactrol feedback cycle; holding the gate sustains it.
+- **Hold** (Sap): freezes the internal modulators (LFO phase / chaos state), so the sweep stops where it is.
+- **Buffer clear** (not used for now): instantly erasing the delay/grain memory so all echoes stop at once.
+  Freeze was chosen instead; clear could later go on a long TRIG pulse or the RESET input. **[Q]**
+- Bark: nothing to freeze. **[Q]** Leave TRIG unused, or use it to sample-and-hold the RATE knob?
 
 ## 7. Persistence
-Store effect, shade per effect, and the last pot positions (with pot catch-up/pickup) in the 256-byte
-EEPROM, using FX Wizard's save logic. MIDI CC map follows FX Wizard's `cc.hpp`, plus one CC for shade. **[P]**
+Effect, shade per effect, and pot catch-up in the 256-byte EEPROM via FX Wizard's save logic; MIDI CCs follow
+FX Wizard's `cc.hpp`, plus CCs for shade, X, Y, REVERB and DRY/WET. **[P]**
 
-## 8. Open questions (summary)
-1. 7 or 8 effects: merge Dryad and Tryad? (§4)
-2. Beady: FEEDBACK instead of the duplicated DENSITY; what happens to delay mode? (§5)
-3. Ringy shades: positions or models? (§5)
-4. Bark = DISTORT? (§5)
-5. Sap mapping sign-off. (§5)
-6. Delay colour and variants. (§5)
-7. Is TRIG IN free for per-effect actions? (§3)
-8. Cloudy SPECTRAL at launch, or later? (PORTING.md)
-9. Gestures: MODE tap = shade, SHIFT long press alone = effect, MODE CV = shade. (§3)
+## 8. Open questions
+1. Bark: keep TONE on X now that there's room? What should TRIG do on Bark?
+2. Cloudy: add HI-FI/LO-FI as shades (6 total)?
+3. Delay Ping Pong: AMOUNT = SKEW (new) or something else?
+4. OK to move Base settings to 5 s and MIDI learn to 3 s?
+5. Buffer clear: drop it, or put it on RESET / a long TRIG pulse?
