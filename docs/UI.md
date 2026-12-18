@@ -65,7 +65,7 @@ travel. **S** = stepped. Percentages are of the knob travel.
 | **Ringy** | **U** damping (CW = longer) | **U** position | **U** structure | **U** brightness | **B**: TUNE ±24 st, noon detent; ±1 st fine zone within ±10 % of noon |
 | **Dryads** | **N**: CCW → noon = −12 → +7 st, noon → CW = +7 → +24 st (Body B vs A) | **U** | **Zones**: 4 coupling regimes (knots at 25/50/75 %; antiphase near 75 %) | **N** (overlapping): low-pass opens up to ~55 %, high-pass rises from ~45 % | **Zones**: < 34 % pluck/sustain, 34–72 % vactrol sag cycles, > 72 % fast/chaotic |
 | **Tryads** | **Zones**: 11 voicings (interpolated) | **U** (per-edge profiles) | **Zones**: 6-knot 3-edge topology | **Zones**: 5-knot per-edge tilt | **Zones**: < 30 % / 30–72 % / > 72 % as Dryads |
-| **Bark** | **N**: CCW → noon = off (clean, oversampled); noon → CW = sample-rate reduction 44 kHz → ~150 Hz | **U** bias (FOLD on DRYAD) | **U** drive (BITS on BITCRUSH) | **B**: LP ← 45–55 % flat → HP | **U**: 0 = same bias both sides, CW = opposed L/R |
+| **Bark** | **N**: CCW → noon = off (clean, oversampled); noon → CW = sample-rate reduction 44 kHz → ~1.2 kHz | **U** bias (FOLD on DRYAD) | **U** drive (BITS on BITCRUSH) | **B**: LP ← 45–55 % flat → HP | **U**: 0 = same bias both sides, CW = opposed L/R |
 
 MODE layer: **SIZE** (Beady, MODE+TIME) = **Zones** (Beads law): 0–33 % reverse grains, longest at CCW; 33–100 %
 forward grains, 15 ms → ~1 s. **PITCH / TUNE** (MODE+AMOUNT) = **B**: ±24 st, noon detent with a ±1 st fine zone
@@ -210,9 +210,11 @@ CV on POSITION); BRIGHTNESS takes the tone slot. PITCH_1 = 1 V/oct (C3 when unpa
 ### Bark — brown
 Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped.** All 7 drive modes become shades.
 - TIME = RATE: a sample-rate reducer before every mode, off from CCW to noon (TIME rests at noon, so the shades
-  are heard clean), then down to ~150 Hz at CW; on BITCRUSH this is its native RATE.
+  are heard clean), then down to ~1.2 kHz at CW (Crescent: ~150 Hz, which buried every mode); on BITCRUSH this is its native RATE.
 - FEEDBACK = BIAS (FOLD on DRYAD).
-- AMOUNT = DRIVE (BITCRUSH: BITS). LEVEL is replaced by automatic gain compensation.
+- AMOUNT = DRIVE (BITCRUSH: BITS). LEVEL is replaced by automatic gain compensation. Maximum gains are capped
+  (S-CURVE 18x, HARD 23x, FOLD 12x, TRI 10x, SHRED 6x; Crescent: 37-90x) so full drive stays around -40 dB of
+  aliasing on a 1 kHz tone (2x oversampled); SHRED's saw wrap aliases by nature (~-20 dB).
 - X = TONE (bipolar LP ← flat → HP). **[D]**
 - Y = SPREAD: amount of L/R opposing bias (Crescent's BIAS is already stereo-opposed; this separates depth from spread).
 - **Implementation notes (M6, `dsp/bark.hpp`):** integer shapers (tanh LUT, fold, tri, shred, quantiser, DRYAD

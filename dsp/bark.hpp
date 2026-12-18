@@ -112,9 +112,9 @@ public:
         const float rsign = 1.0f - 2.0f * clamp_f(c.spread, 0.0f, 1.0f);  // right channel's bias factor
 
         // TIME: off from CCW to noon (the knob's resting place, so the shades are heard clean and oversampled);
-        // noon -> CW = Crescent's crush rate law, 44 kHz down to ~150 Hz; a phase step in Q16
+        // noon -> CW = 44 kHz down to ~1.2 kHz (Crescent went to ~150 Hz, which buried every mode); Q16 phase step
         const float rr = (rate - 0.52f) * (1.0f / 0.48f);
-        p.step = rr <= 0.0f ? 65536 : (int32_t)(65536.0f * std::exp2(-rr * 8.2f));
+        p.step = rr <= 0.0f ? 65536 : (int32_t)(65536.0f * std::exp2(-rr * 5.2f));
         p.step = p.step < 1 ? 1 : p.step;
 
         // X: bipolar tone. < 0.45 post-LP 420 Hz .. 17.7 kHz; 0.45..0.55 flat; > 0.55 pre-HP (2 poles) 30 Hz .. 2.7 kHz
@@ -130,13 +130,15 @@ public:
         float drive = 1.0f;
         switch (p.mode)
         {
-            case HARD: drive = std::exp2(k0 * 6.5f); break;   // 1x .. 90x
-            case FOLD: drive = std::exp2(k0 * 5.2f); break;   // 1x .. 37x
-            case TRI: drive = std::exp2(k0 * 5.5f); break;    // 1x .. 45x
-            case SHRED: drive = std::exp2(k0 * 5.8f); break;  // 1x .. 56x
+            // maximum gains capped where 2x oversampling still keeps the aliasing around -40 dB on a 1 kHz tone
+            // (Crescent's 37x .. 90x made near-perfect squares / dozens of folds that drowned in aliasing)
+            case HARD: drive = std::exp2(k0 * 4.5f); break;   // 1x .. 23x
+            case FOLD: drive = std::exp2(k0 * 3.6f); break;   // 1x .. 12x
+            case TRI: drive = std::exp2(k0 * 3.3f); break;    // 1x .. 10x
+            case SHRED: drive = std::exp2(k0 * 2.6f); break;  // 1x .. 6x
             case DRYAD: drive = 1.0f + 3.0f * k0 + 5.2f * k0 * k0; break;
             case CRUSH: drive = 1.0f; break;
-            default: drive = std::exp2(k0 * 6.0f); break;  // S-CURVE 1x .. 64x
+            default: drive = std::exp2(k0 * 4.2f); break;  // S-CURVE 1x .. 18x
         }
         p.drive_q12 = (int32_t)(drive * 4096.0f);
 
