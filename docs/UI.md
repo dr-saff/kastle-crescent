@@ -230,5 +230,5 @@ EEPROM, using FX Wizard's save logic. MIDI CC map follows FX Wizard's `cc.hpp`, 
 5. Sap mapping sign-off. (§5)
 6. Delay colour and variants. (§5)
 7. Is TRIG IN free for per-effect actions? (§3)
-9. Gestures: MODE tap = shade, SHIFT long press alone = effect, MODE CV = shade. (§3)
 8. Cloudy SPECTRAL at launch, or later? (PORTING.md)
+9. Gestures: MODE tap = shade, SHIFT long press alone = effect, MODE CV = shade. (§3)
