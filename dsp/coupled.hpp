@@ -130,7 +130,8 @@ class Coupled
 public:
     static constexpr int kShades = NB == 2 ? 15 : 17;
     static constexpr uint32_t kDLen = 1024, kDMask = kDLen - 1;
-    static constexpr int kBlk = 48;  // block-rate update period (one Kastle audio block)
+    static constexpr int kBlk = 48;   // audio block (envelope followers)
+    static constexpr int kUpd = 96;   // control update period (BlockUpdate, ~460 Hz; ramps span two audio blocks)
 
     struct Controls
     {
@@ -157,6 +158,7 @@ public:
     {
         sr_ = sample_rate;
         BlockCoefs(kBlk, k48_);
+        BlockCoefs(kUpd, kUpd_);
         rng_ = NB == 2 ? 0x44525941u : 0x54525941u;
         Clear();
         SetControls(Controls{});
@@ -180,6 +182,7 @@ public:
         sag_lfo_ = 0.0f;
         kick_ = 0;
         snap_ = true;
+        upd_left_ = 0;
     }
 
     bool SetControls(const Controls &c)
@@ -396,13 +399,31 @@ public:
 
     KC_FASTCODE void Process(const int16_t *in_l, const int16_t *in_r, int16_t *out_l, int16_t *out_r, size_t n)
     {
+        // the control update runs every kUpd samples (its float math is a large share of the CPU); its per-sample
+        // ramps then continue across the following audio blocks
         size_t off = 0;
         while (off < n)
         {
+            if (upd_left_ == 0)
+            {
+                if (snap_)
+                    Governors(kUpd);  // after a reset / shade change: both halves now
+                Ramps(kUpd);
+                upd_left_ = kUpd;
+                gov_due_ = true;
+            }
+            else if (gov_due_ && upd_left_ <= kUpd / 2)
+            {
+                Governors(kUpd);
+                gov_due_ = false;
+            }
             size_t blk = n - off;
             blk = blk > (size_t)kBlk ? (size_t)kBlk : blk;
-            BlockUpdate((int)blk);
+            blk = blk > (size_t)upd_left_ ? (size_t)upd_left_ : blk;
+            if (gov_due_ && upd_left_ > kUpd / 2 && blk > (size_t)(upd_left_ - kUpd / 2))
+                blk = (size_t)(upd_left_ - kUpd / 2);  // stop at mid-period for the governors
             RunBlock(in_l + off, in_r + off, out_l + off, out_r + off, blk);
+            upd_left_ -= (int)blk;
             off += blk;
         }
     }
@@ -466,26 +487,17 @@ private:
     }
 
     // Crescent dryad_run_blocks, per block: sag governors, smoothing, per-body ramps (float, ~1 kHz)
-    __attribute__((noinline)) void BlockUpdate(int blk)  // flash: once per block
+    // Split in two halves run in different audio blocks (so no block pays for both): Governors() (sag / smoothing,
+    // mid-period) and Ramps() (the next period's per-sample ramps, at the period start).
+    __attribute__((noinline)) void Governors(int blk)  // flash
     {
         using namespace coupled_detail;
         const bool tri = NB == 3;
         BlkCoefs kq;
-        const BlkCoefs &k = blk == kBlk ? k48_ : (BlockCoefs(blk, kq), kq);
+        const BlkCoefs &k = blk == kUpd ? kUpd_ : (blk == kBlk ? k48_ : (BlockCoefs(blk, kq), kq));
         const float dt = (float)blk / sr_;
-        const float inv_blk = 1.0f / (float)blk;
         if (snap_)
-        {
-            for (int b = 0; b < NB; ++b)
-            {
-                sm_len_[b] = cur_len_[b] = st_.target_len[b];
-                sm_g_[b] = cur_g_[b] = st_.target_g[b];
-                sm_c_[b] = st_.c_tgt[b];
-                cur_c_[b] = st_.c_tgt[b] * st_.b_gain[b];
-            }
-            sm_rev_ = st_.rev_tgt;
-            snap_ = false;
-        }
+            Snap();
         const float a_len = k.a_len, a_g = k.a_g, a_c = k.a_c;
         if (tri)
         {
@@ -498,7 +510,6 @@ private:
             sag_lfo_ += clamp_f(lr * (float)blk, 0.001f, 0.28f) * (nb * (tri ? 0.48f : 0.50f) - sag_lfo_);
         }
         const float avg_env = tri ? (env_[0] + env_[1] + env_[NB - 1]) / 3.0f : 0.0f;
-        const float max_dlen = 0.45f * (float)blk;
         static const float kInvSag2[2] = {1.0f / 0.72f, 1.0f / 1.44f};
         static const float kInvSag3[3] = {1.0f, 1.0f / 1.24f, 1.0f / 0.80f};
         for (int b = 0; b < NB; ++b)
@@ -516,6 +527,29 @@ private:
             float ch = st_.sag_depth * clamp_f(sag2_[b] * (tri ? 1.85f : 1.90f) - (tri ? 0.05f : 0.04f), 0.0f, 1.0f);
             choke_[b] = ch > 1.0f ? 1.0f : ch;
         }
+    }
+
+    void Snap()
+    {
+        for (int b = 0; b < NB; ++b)
+        {
+            sm_len_[b] = cur_len_[b] = st_.target_len[b];
+            sm_g_[b] = cur_g_[b] = st_.target_g[b];
+            sm_c_[b] = st_.c_tgt[b];
+            cur_c_[b] = st_.c_tgt[b] * st_.b_gain[b];
+        }
+        sm_rev_ = st_.rev_tgt;
+        snap_ = false;
+    }
+
+    __attribute__((noinline)) void Ramps(int blk)  // flash
+    {
+        using namespace coupled_detail;
+        const bool tri = NB == 3;
+        const float inv_blk = 1.0f / (float)blk;
+        if (snap_)
+            Snap();
+        const float max_dlen = 0.45f * (float)blk;
         for (int b = 0; b < NB; ++b)
         {
             const int src = tri ? b : (b ^ 1);
@@ -752,7 +786,9 @@ private:
     }
 
     float sr_ = 44000.0f;
-    BlkCoefs k48_ = {};
+    BlkCoefs k48_ = {}, kUpd_ = {};
+    int upd_left_ = 0;  // samples left in the current control-update period
+    bool gov_due_ = false;
     Static st_, pending_;
     volatile bool pending_dirty_ = false;
     bool snap_ = true;

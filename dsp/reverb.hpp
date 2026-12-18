@@ -3,8 +3,10 @@
 // (clouds/dsp/fx/reverb.h, Copyright 2014 Emilie Gillet, MIT licence — see the notice below).
 // Griesinger topology from the Dattorro paper: 4 all-pass diffusers on the input, then a loop of 2 x (2 AP + delay),
 // the first diffuser and one long delay modulated by slow LFOs. All delay lines share one 16384-sample circular
-// buffer (12-bit-headroom int16 storage, as Clouds' FORMAT_12_BIT), so the delay lengths are Clouds' own; at 44 kHz
-// the room is ~27 % smaller than on Clouds (32 kHz).
+// buffer (12-bit-headroom int16 storage, as Clouds' FORMAT_12_BIT).
+// CPU: the core runs at half rate (22 kHz, one iteration per sample pair: [1 2 1]/4 decimation in, linear
+// interpolation out), with Clouds' line lengths x 11/16 so the room, decay and LFO depths match Clouds at 32 kHz.
+// The dry path and the ducking stay at full rate.
 //
 // It sits after DRY/WET and processes the mixed signal, so it is fed by both the dry and the wet signal.
 // Mixing is additive (dry kept, wet added), not Clouds' crossfade.
@@ -31,6 +33,11 @@
 
 namespace kc
 {
+namespace reverb_detail
+{
+/// Clouds' delay lengths are for 32 kHz; the core runs at 22 kHz
+constexpr uint32_t S(uint32_t clouds_len) { return (clouds_len * 11 + 8) / 16; }
+}  // namespace reverb_detail
 
 class Reverb
 {
@@ -44,6 +51,8 @@ public:
         std::memset(buf_, 0, kBufBytes);
         wp_ = 0;
         lp1_ = lp2_ = dc1_ = dc2_ = 0;
+        x_prev_ = wl_ = wr_ = 0;
+        sample_rate *= 0.5f;  // the core runs once per sample pair
         // Clouds: 0.5 Hz / 0.3 Hz LFOs, updated every 32 samples (phase increments in Q32 per 32 samples)
         lfo_inc_[0] = (uint32_t)(0.5f * 32.0f / sample_rate * 4294967296.0f);
         lfo_inc_[1] = (uint32_t)(0.3f * 32.0f / sample_rate * 4294967296.0f);
@@ -73,7 +82,8 @@ public:
         p.gain = (int32_t)(0.2f * 32767.0f);
         p.krt = (int32_t)((0.5f + 0.45f * hi) * 32767.0f);  // Clouds goes to 0.98 (near-endless)
         p.kap = (int32_t)((0.625f + 0.1f * hi) * 32767.0f);
-        p.klp = (int32_t)((0.7f - 0.1f * hi) * 32767.0f);
+        // Clouds' 0.7 .. 0.6 one-pole at 32 kHz, converted to the same cutoffs at the 22 kHz core rate
+        p.klp = (int32_t)((0.826f - 0.089f * hi) * 32767.0f);
         pending_ = p;
         std::atomic_signal_fence(std::memory_order_release);
         pending_dirty_ = true;
@@ -94,6 +104,7 @@ public:
     template <class T>
     KC_FASTCODE void Process(T *io, size_t n)
     {
+        using reverb_detail::S;
         ApplyPending();
         if (!p_.on)
         {
@@ -104,23 +115,32 @@ public:
         {
             std::memset(buf_, 0, kBufBytes);
             lp1_ = lp2_ = dc1_ = dc2_ = 0;
+            x_prev_ = wl_ = wr_ = 0;
             active_ = true;
         }
         const int32_t kap = p_.kap, krt = p_.krt, klp = p_.klp, gain = p_.gain, amount = p_.amount, duck = p_.duck;
         int32_t lp1 = lp1_, lp2 = lp2_, dc1 = dc1_, dc2 = dc2_;
-        for (size_t i = 0; i < n; ++i)
+        int32_t x_prev = x_prev_, wl_prev = wl_, wr_prev = wr_;
+        for (size_t i = 0; i < n; i += 2)
         {
+            const bool pair = i + 1 < n;
+            const int32_t l0 = io[2 * i], r0 = io[2 * i + 1];
+            const int32_t l1 = pair ? (int32_t)io[2 * i + 2] : l0, r1 = pair ? (int32_t)io[2 * i + 3] : r0;
+            // decimate the mono send: [1 2 1] / 4 across the pair (zero at 22 kHz, -6 dB at 11 kHz)
+            const int32_t x0 = l0 + r0, x1 = l1 + r1;
+            const int32_t in = (x_prev + 2 * x0 + x1 + 2) >> 2;
+            x_prev = x1;
+
             if ((lfo_count_++ & 31) == 0)
                 StepLfos();
             wp_ = (wp_ - 1) & kMask;
-            int32_t l = io[2 * i], r = io[2 * i + 1];
-            int32_t acc, prev, apout, wet;
+            int32_t acc, prev, apout, wl, wr;
 
             // smear AP1 inside the loop
-            acc = Interp(kAp1, 10, lfo_[0], 60);
-            Write(kAp1 + 100, acc);
+            acc = Interp(kAp1, S(10), lfo_[0], S(60));
+            Write(kAp1 + S(100), acc);
 
-            acc = Mul(l + r, gain);
+            acc = Mul(in, gain);
             // 4 diffusing all-passes
             acc = AllPass(kAp1, kLenAp1, acc, kap);
             acc = AllPass(kAp2, kLenAp2, acc, kap);
@@ -129,7 +149,7 @@ public:
             apout = acc;
 
             // loop, left half
-            acc = apout + Mul(Interp(kDel2, 4680, lfo_[1], 100), krt);
+            acc = apout + Mul(Interp(kDel2, S(4680), lfo_[1], S(100)), krt);
             lp1 += Mul(acc - lp1, klp);
             dc1 += Mul(lp1 * 256 - dc1, kDcA);  // ~5 Hz DC blocker in the loop (Q23 state): fixed-point rounding
             acc = lp1 - (dc1 >> 8);             // residue must not build up through the near-unity DC loop gain
@@ -139,8 +159,7 @@ public:
             acc = Mul(acc, kap) + prev;
             acc = AllPass(kDap1b, kLenDap1b, acc, kap);
             Write(kDel1, acc);
-            wet = acc * 2;
-            l = l - Mul(l, duck) + Mul(wet, amount);
+            wl = acc * 2;
 
             // loop, right half
             acc = apout + Mul(Tail(kDel1, kLenDel1), krt);
@@ -153,12 +172,23 @@ public:
             Write(kDap2b, acc);
             acc = Mul(acc, kap) + prev;
             Write(kDel2, acc);
-            wet = acc * 2;
-            r = r - Mul(r, duck) + Mul(wet, amount);
+            wr = acc * 2;
 
-            io[2 * i] = (T)Clamp(l);
-            io[2 * i + 1] = (T)Clamp(r);
+            // back to full rate: linear interpolation of the wet, dry ducked and kept, wet added
+            const int32_t wl_mid = (wl_prev + wl) >> 1, wr_mid = (wr_prev + wr) >> 1;
+            io[2 * i] = (T)Clamp(l0 - Mul(l0, duck) + Mul(wl_mid, amount));
+            io[2 * i + 1] = (T)Clamp(r0 - Mul(r0, duck) + Mul(wr_mid, amount));
+            if (pair)
+            {
+                io[2 * i + 2] = (T)Clamp(l1 - Mul(l1, duck) + Mul(wl, amount));
+                io[2 * i + 3] = (T)Clamp(r1 - Mul(r1, duck) + Mul(wr, amount));
+            }
+            wl_prev = wl;
+            wr_prev = wr;
         }
+        x_prev_ = x_prev;
+        wl_ = wl_prev;
+        wr_ = wr_prev;
         lp1_ = lp1;
         lp2_ = lp2;
         dc1_ = dc1;
@@ -174,9 +204,11 @@ private:
         int32_t amount = 0, duck = 0, gain = 0, krt = 0, kap = 0, klp = 0;
     };
 
-    // Clouds' line lengths and their bases in the shared buffer (each line reserves length + 1)
-    static constexpr uint32_t kLenAp1 = 113, kLenAp2 = 162, kLenAp3 = 241, kLenAp4 = 399, kLenDap1a = 1653,
-                              kLenDap1b = 2038, kLenDel1 = 3411, kLenDap2a = 1913, kLenDap2b = 1663, kLenDel2 = 4782;
+    // Clouds' line lengths (for 32 kHz) scaled to the 22 kHz core, and their bases in the shared buffer (each line
+    // reserves length + 1)
+    static constexpr uint32_t kLenAp1 = reverb_detail::S(113), kLenAp2 = reverb_detail::S(162), kLenAp3 = reverb_detail::S(241), kLenAp4 = reverb_detail::S(399),
+                              kLenDap1a = reverb_detail::S(1653), kLenDap1b = reverb_detail::S(2038), kLenDel1 = reverb_detail::S(3411), kLenDap2a = reverb_detail::S(1913),
+                              kLenDap2b = reverb_detail::S(1663), kLenDel2 = reverb_detail::S(4782);
     static constexpr uint32_t kAp1 = 0, kAp2 = kAp1 + kLenAp1 + 1, kAp3 = kAp2 + kLenAp2 + 1,
                               kAp4 = kAp3 + kLenAp3 + 1, kDap1a = kAp4 + kLenAp4 + 1,
                               kDap1b = kDap1a + kLenDap1a + 1, kDel1 = kDap1b + kLenDap1b + 1,
@@ -230,7 +262,8 @@ private:
     int16_t *buf_ = nullptr;
     uint32_t wp_ = 0;
     int32_t lp1_ = 0, lp2_ = 0, dc1_ = 0, dc2_ = 0;
-    static constexpr int32_t kDcA = 23;  // 2 pi 5 Hz / 44 kHz, q15
+    static constexpr int32_t kDcA = 47;  // 2 pi 5 Hz / 22 kHz (core rate), q15
+    int32_t x_prev_ = 0, wl_ = 0, wr_ = 0;  // decimator history, previous wet (interpolation)
     uint32_t lfo_ph_[2] = {}, lfo_inc_[2] = {};
     int32_t lfo_[2] = {};
     uint32_t lfo_count_ = 0;
