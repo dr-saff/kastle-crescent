@@ -3,7 +3,7 @@
 // `crescent/fx.c`, BARK page 1; the ring-mod page is dropped). New code from the design; no Crescent source copied.
 //
 // Shades: S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD.
-// Controls (0..1): rate (TIME: sample-rate reducer before every mode, off at CCW; BITCRUSH's own RATE),
+// Controls (0..1): rate (TIME: sample-rate reducer before every mode, off from CCW to noon; BITCRUSH's own RATE),
 // bias (FEEDBACK: asymmetric bias; FOLD on DRYAD), drive (AMOUNT; BITS on BITCRUSH), tone (X: LP <- flat -> HP),
 // spread (Y: how much the right channel's bias opposes the left's; 1 = Crescent's fully opposed stereo bias).
 // LEVEL is replaced by automatic gain compensation: the wet level follows the input level (never boosts).
@@ -111,8 +111,10 @@ public:
         const float tone = clamp_f(c.tone, 0.0f, 1.0f);
         const float rsign = 1.0f - 2.0f * clamp_f(c.spread, 0.0f, 1.0f);  // right channel's bias factor
 
-        // TIME: Crescent's crush rate law, 44.1 kHz (off) down to ~150 Hz; a phase step in Q16
-        p.step = rate < 0.01f ? 65536 : (int32_t)(65536.0f * std::exp2(-rate * 8.2f));
+        // TIME: off from CCW to noon (the knob's resting place, so the shades are heard clean and oversampled);
+        // noon -> CW = Crescent's crush rate law, 44 kHz down to ~150 Hz; a phase step in Q16
+        const float rr = (rate - 0.52f) * (1.0f / 0.48f);
+        p.step = rr <= 0.0f ? 65536 : (int32_t)(65536.0f * std::exp2(-rr * 8.2f));
         p.step = p.step < 1 ? 1 : p.step;
 
         // X: bipolar tone. < 0.45 post-LP 420 Hz .. 17.7 kHz; 0.45..0.55 flat; > 0.55 pre-HP (2 poles) 30 Hz .. 2.7 kHz

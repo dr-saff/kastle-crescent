@@ -198,7 +198,7 @@ int main()
         CHECK(hp100 < flat100 * 0.1, "tone HP: 100 Hz %.0f vs %.0f", hp100, flat100);
     }
 
-    // rate reducer: at full TIME a 5 kHz sine aliases (energy leaves 5 kHz); off at CCW
+    // rate reducer: at 80 % TIME a 5 kHz sine aliases (energy leaves 5 kHz); off from CCW to noon
     {
         auto at = [&](float rate) {
             b.Init(kSr);
@@ -211,8 +211,9 @@ int main()
             Run(b, 22000, [](size_t i) { return Sine(i, 5000, 0.3f); }, 1, &r);
             return Bin(r, 11000, 8800, 5000);
         };
-        const double off = at(0.0f), on = at(0.8f);
+        const double off = at(0.0f), noon = at(0.5f), on = at(0.8f);
         CHECK(off > 9000 && on < off * 0.3, "rate: 5 kHz %.0f (off) vs %.0f (0.8)", off, on);
+        CHECK(std::fabs(noon - off) < off * 0.02, "rate: noon must be clean, %.0f vs %.0f", noon, off);
     }
 
     // aliasing: HARD at high drive on a 7 kHz sine. The 5th harmonic (35 kHz) folds to 9 kHz; 2x oversampling
@@ -229,7 +230,7 @@ int main()
             Run(b, 22000, [](size_t i) { return Sine(i, 7000, 0.5f); }, 1, &r);
             return 20.0 * std::log10(Bin(r, 11000, 8800, 9000) / Bin(r, 11000, 8800, 7000));
         };
-        const double os = alias_db(0.0f);
+        const double os = alias_db(0.5f);  // noon: reducer off, oversampled
         std::printf("  HARD 7 kHz: 9 kHz alias %.1f dB re fundamental\n", os);
         CHECK(os < -24.0, "oversampled alias %.1f dB", os);
     }
