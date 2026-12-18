@@ -98,6 +98,7 @@ full rate.
 | **MODE tap** (< 1.5 s, no pot touched) | **Next shade** | **[D]** |
 | **MODE held, tap SHIFT** | **Previous shade** (MODE pressed first) | **[D]** |
 | **SHIFT + MODE held 2 s**, no pot touched | **Next effect**. Each effect remembers its shade. | **[D]** |
+| …then **keep SHIFT held** (MODE released) and **press MODE** | **Next effect at each press** (quick cycling; tap tempo is ignored until SHIFT is released; SDK patch 0004) | **[D]** |
 | SHIFT held, tap MODE (SHIFT pressed first) | Tap tempo (unchanged) | [D] |
 | MODE + POT_1 / 2 / 4 / 5 / 6 | Y / X / AMOUNT / TIME / FEEDBACK MOD; MODE + POT_3 = SIZE / BODY. Touching a pot cancels the MODE-tap shade change. | [D] |
 | SHIFT + POT_2 / POT_4 / POT_6 | REVERB / PITCH-TUNE / DRY/WET (SHIFT + POT_1 / 3 / 5 / 7 = stock INPUT GAIN / RHYTHM / OUTPUT GAIN / TEMPO) | [D] |

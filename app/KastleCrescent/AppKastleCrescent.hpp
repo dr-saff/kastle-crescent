@@ -166,6 +166,7 @@ private:
     bool tap_armed_ = false;
     uint32_t tap_t0_ = 0;
     bool combo_active_ = false;
+    bool fx_cycle_ = false;  // after SHIFT + MODE (hold) changed the effect with SHIFT kept: MODE presses cycle
     bool combo_from_shift_ = false;
     uint32_t combo_t0_ = 0;
     bool moved_ = false;

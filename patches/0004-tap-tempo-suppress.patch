@@ -1,0 +1,38 @@
+diff -ru a/code/src/common/core/Base.cpp b/code/src/common/core/Base.cpp
+--- a/code/src/common/core/Base.cpp	2026-12-18 16:59:03
++++ b/code/src/common/core/Base.cpp	2026-12-18 16:59:03
+@@ -476,7 +476,7 @@
+     // Tap tempo
+     bool tap_state = (Kastle2::hw.GetLayer() == Hardware::Layer::SHIFT ||
+                       (Kastle2::hw.GetLayer() == Hardware::Layer::SHIFT_MODE && shift_mode_from_shift_)) &&
+-                     Kastle2::hw.GetRawButtonState(Hardware::Button::MODE);
++                     Kastle2::hw.GetRawButtonState(Hardware::Button::MODE) && !tap_tempo_suppressed_;
+ 
+     // Set external sync
+     bool sync_enabled = sync_setting_ != Memory::SyncSetting::EXTERNAL_DISABLED;
+diff -ru a/code/src/common/core/Base.hpp b/code/src/common/core/Base.hpp
+--- a/code/src/common/core/Base.hpp	2026-12-18 16:59:03
++++ b/code/src/common/core/Base.hpp	2026-12-18 16:59:03
+@@ -216,6 +216,14 @@
+         return shift_mode_from_shift_;
+     }
+ 
++    /**
++     * @brief Kastle Crescent: ignore SHIFT + MODE taps for tap tempo (while they cycle the effects).
++     */
++    inline void SetTapTempoSuppressed(const bool suppressed)
++    {
++        tap_tempo_suppressed_ = suppressed;
++    }
++
+     inline Hardware::Layer GetPrevLayer() const
+     {
+         return prev_layer_;
+@@ -450,6 +458,7 @@
+     bool settings_toggled_ = false;
+     bool leds_should_be_off_ = false;
+     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
++    volatile bool tap_tempo_suppressed_ = false; ///< Kastle Crescent: SHIFT + MODE taps cycle effects, not tempo
+     bool shift_mode_from_shift_ = false; ///< Kastle Crescent: SHIFT_MODE layer entered with Shift pressed first
+     size_t layer_timer_ = kShiftShortPressTicks;
+     size_t prev_layer_timer_ = 0;

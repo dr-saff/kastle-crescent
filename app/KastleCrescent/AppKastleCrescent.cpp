@@ -229,7 +229,12 @@ void AppKastleCrescent::UiLoop()
                 SelectShade(static_cast<uint8_t>((shades_[static_cast<size_t>(effect_)] + 1) % ShadeCount()));
             tap_armed_ = false;
         }
-        if (layer == L::SHIFT_MODE && !combo_active_)
+        if (fx_cycle_ && layer == L::SHIFT_MODE)
+        {
+            NextEffect();  // SHIFT still held after an effect change: each MODE press = next effect
+            combo_active_ = false;
+        }
+        else if (layer == L::SHIFT_MODE && !combo_active_)
         {
             combo_active_ = true;
             combo_from_shift_ = Kastle2::base.IsShiftModeFromShift();
@@ -245,7 +250,10 @@ void AppKastleCrescent::UiLoop()
             if (!moved_ && layer != L::SETTINGS)
             {
                 if (held >= kEffectHoldMs && held < kSettingsHoldMs)
+                {
                     NextEffect();
+                    fx_cycle_ = layer == L::SHIFT;  // MODE released, SHIFT kept: quick cycling armed
+                }
                 else if (!combo_from_shift_ && layer == L::MODE && held < kTapMaxMs)
                 {
                     const uint8_t n = ShadeCount();
@@ -253,6 +261,9 @@ void AppKastleCrescent::UiLoop()
                 }
             }
         }
+        if (fx_cycle_ && layer != L::SHIFT && layer != L::SHIFT_MODE)
+            fx_cycle_ = false;  // SHIFT released
+        Kastle2::base.SetTapTempoSuppressed(fx_cycle_);
         prev_layer_ = layer;
     }
     if ((layer == Hardware::Layer::MODE || layer == Hardware::Layer::SHIFT_MODE) && !moved_ && PotsMoved())
