@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
 #include <vector>
 
@@ -186,6 +187,86 @@ int main(int argc, char **)
                 bv = std::abs(rec[2 * i]), best = i;
         CHECK(std::labs((long)best - 11000) < 64 && bv > 5000, "delay peak at %zu (%d), want 11000", best, bv);
         std::printf("  delay peak at %zu (want ~11000) amp %d\n", best, bv);
+    }
+
+    // 5b. entering delay mode from granular lands on the target time at once (no swoop from a stale head)
+    {
+        kc::Beady::Controls c;
+        c.time = 0.3f;
+        c.density = 0.5f;
+        Set(b, c);
+        Run(b, 22000, Silence, 100);
+        c.time = 0.85f + 0.15f * (5.5f / 8.0f);
+        c.beat_s = 0.25f;
+        c.shape = 0.0f;
+        Set(b, c);
+        Run(b, 6000, Silence, 100);  // just the ~90 ms crossfade
+        std::vector<int16_t> rec;
+        Run(b, 22000, [](size_t i) { return (int16_t)(i < 32 ? 20000 : 0); }, 100, &rec);
+        size_t best = 0;
+        int bv = 0;
+        for (size_t i = 0; i < rec.size() / 2; ++i)
+            if (std::abs(rec[2 * i]) > bv)
+                bv = std::abs(rec[2 * i]), best = i;
+        CHECK(std::labs((long)best - 11000) < 64 && bv > 5000, "fresh delay peak at %zu (%d), want 11000", best, bv);
+    }
+
+    // 5c. delay mode Y: CCW darkens the repeats, CW adds time drift, noon is clean and open
+    {
+        auto delayed = [&](float y, std::vector<int16_t> *rec) {
+            kc::Beady::Controls c;
+            c.time = 0.85f + 0.15f * (5.5f / 8.0f);
+            c.beat_s = 0.1f;
+            c.density = 0.5f;
+            c.shape = 0.0f;
+            c.random = y;
+            c.feedback = 0.0f;
+            Set(b, c);
+            b.Clear();
+            Run(b, 44000, Silence, 100);
+            return Run(b, 88000, Noise, 44000, rec);
+        };
+        // high-frequency content: RMS of the first difference
+        auto hf = [](const std::vector<int16_t> &r) {
+            double e = 0;
+            for (size_t i = 2; i < r.size(); i += 2)
+                e += std::pow((double)r[i] - r[i - 2], 2);
+            return std::sqrt(e / (r.size() / 2));
+        };
+        std::vector<int16_t> r0, rd, rb;
+        Stats s0 = delayed(0.0f, &r0);
+        Stats sd = delayed(-1.0f, &rd);
+        CHECK(hf(rd) < hf(r0) * 0.3, "Y CCW dark: hf %.1f vs noon %.1f", hf(rd), hf(r0));
+        CHECK(s0.rms > 3000.0 && sd.rms > 300.0, "delay rms noon %.1f dark %.1f", s0.rms, sd.rms);
+        // drift: impulse return time moves with Y CW, is fixed at noon
+        auto peak_at = [&](float y, int rounds) {
+            long lo = 1 << 30, hi = -1;
+            kc::Beady::Controls c;
+            c.time = 0.85f + 0.15f * (5.5f / 8.0f);
+            c.beat_s = 0.1f;
+            c.density = 0.5f;
+            c.shape = 0.0f;
+            c.random = y;
+            Set(b, c);
+            b.Clear();
+            Run(b, 44000, Silence, 100);
+            for (int k = 0; k < rounds; ++k)
+            {
+                std::vector<int16_t> rec;
+                Run(b, 44000, [](size_t i) { return (int16_t)(i < 32 ? 20000 : 0); }, 100, &rec);
+                size_t best = 0;
+                int bv = 0;
+                for (size_t i = 0; i < rec.size() / 2; ++i)
+                    if (std::abs(rec[2 * i]) > bv)
+                        bv = std::abs(rec[2 * i]), best = i;
+                lo = std::min(lo, (long)best), hi = std::max(hi, (long)best);
+            }
+            return hi - lo;
+        };
+        long spread0 = peak_at(0.0f, 6), spread1 = peak_at(1.0f, 6);
+        CHECK(spread0 < 8, "noon delay time steady, spread %ld", spread0);
+        CHECK(spread1 > 40, "Y CW drifts the delay time, spread %ld", spread1);
+        std::printf("  delay Y: hf noon %.0f dark %.0f, drift spread noon %ld CW %ld\n", hf(r0), hf(rd), spread0, spread1);
     }
 
     // 6. freeze: buffer stops recording; frozen delay loops what was there

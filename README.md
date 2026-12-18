@@ -3,7 +3,8 @@
 Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects from
 [Crescent](https://github.com/dr-saff/crescent) (the FM-1 firmware), behind an FX-Wizard-style interface.
 
-> **Status: design phase.** No firmware yet. See the design docs below.
+> **Status: M2 in progress.** Beady (orange) is implemented and builds to a `.uf2`; other effects and the
+> global reverb are not ported yet. See the design docs below.
 
 ## Effects (draft)
 | Effect | Colour | Shades (discrete variations) |
@@ -31,7 +32,7 @@ and patch points work as in FX Wizard.
 RP2040 (2× Cortex-M0+ @ 176 MHz, **no FPU**), 264 KB SRAM, 8 MB flash, 44 kHz stereo codec, 7 pots,
 2 buttons, 3 RGB LEDs. The DSP is therefore fixed-point (Q15/Q31), with the reverb on the second core.
 
-## Building (planned)
+## Building
 Built as an app on top of the [Bastl Kastle 2 SDK](https://github.com/bastl-instruments/kastle2) (MIT),
 included as a submodule. Releases are published as `.uf2` files and installed with the Kastle's UF2 bootloader.
 
