@@ -1,0 +1,11 @@
+--- a/code/src/common/core/Base.cpp	2026-12-18 16:10:18
++++ b/code/src/common/core/Base.cpp	2026-12-18 16:10:18
+@@ -82,7 +82,7 @@
+     pots_[Pot::RHYTHM] = FancyPot::Create({.pot = Hardware::Pot::POT_3,
+                                            .layer = Hardware::Layer::SHIFT,
+                                            .midi_cc = cc::RHYTHM});
+-    pots_[Pot::OUTPUT] = FancyPot::Create({.pot = Hardware::Pot::POT_5,
++    pots_[Pot::OUTPUT] = FancyPot::Create({.pot = Hardware::Pot::POT_2, // Kastle Crescent: SHIFT + POT_2
+                                            .layer = Hardware::Layer::SHIFT,
+                                            .midi_cc = cc::MAIN_VOLUME,
+                                            .memory_addr = Memory::ADDR_OUTPUT_GAIN});

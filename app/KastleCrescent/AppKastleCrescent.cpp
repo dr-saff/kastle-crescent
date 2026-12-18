@@ -41,14 +41,16 @@ void AppKastleCrescent::Init()
         return FancyPot::Create({.pot = pot, .layer = layer, .initial_value = init, .midi_cc = midi,
                                  .deadzone = deadzone, .freeze = freeze});
     };
-    pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::TIME_MOD, true);
-    pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_2, L::NORMAL, POT_HALF, cc::FEEDBACK_MOD, true);
+    // docs/UI.md §2: every effect parameter on NORMAL; SHIFT + a parameter knob = its modulation amount
+    // (SHIFT + POT_1 = INPUT GAIN and SHIFT + POT_2 = OUTPUT GAIN belong to the SDK base)
+    pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::STEREO, true, true);
+    pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_2, L::NORMAL, POT_HALF, cc::FILTER);
     pots_[static_cast<size_t>(Pot::AMOUNT)] = mk(HP::POT_4, L::NORMAL, POT_HALF, cc::AMOUNT);
     pots_[static_cast<size_t>(Pot::TIME)] = mk(HP::POT_5, L::NORMAL, POT_HALF, cc::TIME, false, true);
     pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF / 2, cc::FEEDBACK);
-    pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_2, L::SHIFT, POT_HALF, cc::STEREO, true, true);
     pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::SHIFT, POT_MAX, cc::AMOUNT_MOD);
-    pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_6, L::SHIFT, POT_HALF, cc::FILTER);
+    pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_5, L::SHIFT, POT_HALF, cc::TIME_MOD, true);
+    pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_6, L::SHIFT, POT_HALF, cc::FEEDBACK_MOD, true);
     pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::MODE, POT_MIN, FancyPot::NO_MIDI);
     pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::MODE, POT_HALF, FancyPot::NO_MIDI);
     pots_[static_cast<size_t>(Pot::MODE_TIME)] = mk(HP::POT_5, L::MODE, POT_MAX * 13 / 20, FancyPot::NO_MIDI);
@@ -342,9 +344,9 @@ void AppKastleCrescent::UiLoop()
     {
         kc::Ringy::Controls c;
         c.damping = pot01(time);      // DAMPING
-        c.brightness = pot01(feedback); // BRIGHTNESS
+        c.position = pot01(feedback); // POSITION (on a CV-modulatable knob)
         c.structure = pot01(amount);  // STRUCTURE
-        c.position = pot01(x);        // POSITION
+        c.brightness = pot01(x);      // BRIGHTNESS (X = tone / colour)
         c.tune = pot01(y);            // TUNE (+-24 st, noon detent)
         c.note = note;
         ringy_.SetControls(c);

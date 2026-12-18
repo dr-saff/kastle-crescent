@@ -76,17 +76,17 @@ public:
 private:
     enum class Pot
     {
-        TIME_MOD,     // NORMAL P1
-        FEEDBACK_MOD, // NORMAL P2
+        TIME_MOD,     // SHIFT P5
+        FEEDBACK_MOD, // SHIFT P6
         AMOUNT,       // NORMAL P4
         TIME,         // NORMAL P5
         FEEDBACK,     // NORMAL P6
-        Y,            // SHIFT P2
+        Y,            // NORMAL P1
         AMOUNT_MOD,   // SHIFT P4
-        X,            // SHIFT P6
+        X,            // NORMAL P2
         REVERB,       // MODE P2
         DRY_WET,      // MODE P6
-        MODE_TIME,    // MODE P5: Beady SIZE; Dryads/Tryads Z (body set, stepped)
+        MODE_TIME,    // MODE P5: Beady SIZE; Dryads/Tryads BODY (Z, continuous morph)
         MODE_AMOUNT,  // MODE P4: PITCH (Beady, Cloudy) / TUNE (Dryads, Tryads), +-24 st, noon detent
         COUNT
     };

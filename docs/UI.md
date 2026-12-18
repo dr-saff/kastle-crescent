@@ -6,8 +6,12 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 
 1. **Keep FX Wizard's layout.** Everything that isn't effect-specific stays where FX Wizard has it: the LFO and
    rungler, tempo/rhythm, input/output gain, the patch points.
-2. **Every effect uses the same 5 + 3 + 2 controls.** Five effect parameters (TIME, FEEDBACK, AMOUNT + two SHIFT
-   parameters X and Y), three attenuverters (for TIME, FEEDBACK, AMOUNT), and two global controls (REVERB, DRY/WET).
+2. **Every effect uses the same 5 + 3 + 2 controls.** Five effect parameters (TIME, FEEDBACK, AMOUNT, X, Y), all on
+   the NORMAL layer; three attenuverters (for TIME, FEEDBACK, AMOUNT), each on **SHIFT + the knob it modulates**;
+   and two global controls on MODE (REVERB, DRY/WET). **[D, revamp]**
+   Only TIME, FEEDBACK and AMOUNT have CV inputs, so anything worth patching goes there; X and Y are set-and-forget
+   (reachable by the LFO-MOD mapping only). The panel prints of POT_1 / POT_2 (TIME MOD / FEEDBACK MOD) and the
+   SHIFT prints FILTER / STEREO no longer match: see the table.
 3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
    smoothly (modes, body materials, recording quality). Anything continuous goes on a knob.
 4. **No reverb effect.** A Clouds/Beads-style one-knob reverb follows every effect.
@@ -19,27 +23,27 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 
 | Pot (label) | NORMAL | SHIFT | MODE (held) |
 |---|---|---|---|
-| POT_1 (TIME MOD) | **TIME MOD** (attenuverter) | INPUT GAIN | — (free) |
-| POT_2 (FEEDBACK MOD) | **FEEDBACK MOD** (attenuverter) | **Y**: effect parameter, "stereo" family | **REVERB** (one knob) |
+| POT_1 (TIME MOD) | **Y**: effect parameter, "stereo / spread / random" family | INPUT GAIN (unchanged) | — (free) |
+| POT_2 (FEEDBACK MOD) | **X**: effect parameter, "tone / colour" family | OUTPUT GAIN (moved from SHIFT + POT_5; SDK patch 0002) | **REVERB** (one knob) |
 | POT_3 (LFO MOD) | LFO MOD | RHYTHM | — (free) |
-| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter) | **PITCH / TUNE** (±24 st, noon detent): Beady, Cloudy (GRANULAR, STRETCH), Dryads, Tryads |
-| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | **SIZE** (Beady, independent of TIME) / **BODY / Z** (Dryads, Tryads: continuous body morph) |
-| POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **X**: effect parameter, "filter / colour" family | **DRY/WET** |
+| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter, AMOUNT CV) | **PITCH / TUNE** (±24 st, noon detent): Beady, Cloudy (GRANULAR, STRETCH), Dryads, Tryads |
+| POT_5 (TIME) | **TIME**: effect parameter | **TIME MOD** (attenuverter, PITCH_1 / PITCH_2 S&H) | **SIZE** (Beady, independent of TIME) / **BODY / Z** (Dryads, Tryads: continuous body morph) |
+| POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **FEEDBACK MOD** (attenuverter, FEEDBACK CV) | **DRY/WET** |
 | POT_7 (LFO) | LFO | TEMPO | — (free) |
 
 MODE + POT_7 = SWING (unchanged).
 
-**Naming rule for X and Y [P]:** X sits on the FILTER print, so it is always the effect's **tone / texture /
-colour** parameter. Y sits on the STEREO print, so it is its **stereo / spread / randomness** parameter
-whenever the effect has one. That keeps the panel labels meaningful across effects.
+**Naming rule for X and Y [D]:** X is always the effect's **tone / texture / colour** parameter, Y its
+**stereo / spread / randomness** parameter whenever the effect has one (they no longer sit on the FILTER / STEREO
+prints since the revamp).
 
 ### Effect parameters at a glance (with Cloudy Spectral deferred)
 
-| Effect (colour) | TIME | FEEDBACK | AMOUNT | X (SHIFT+FEEDBACK) | Y (SHIFT+FB MOD) | Shades | TRIG IN |
+| Effect (colour) | TIME | FEEDBACK | AMOUNT | X (POT_2) | Y (POT_1) | Shades | TRIG IN |
 |---|---|---|---|---|---|---|---|
 | **Beady** (orange) | TIME (how far back); top 15 % = delay mode. SIZE = MODE+TIME, PITCH = MODE+AMOUNT | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
 | **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY × HI-FI/LO-FI (6) | Freeze |
-| **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
+| **Ringy** (gold) | DAMPING | POSITION | STRUCTURE | BRIGHTNESS | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
 | **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | none: BODY morph over 15 pairs on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
 | **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | none: BODY morph over 17 triples on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
 | **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — (unused) |
@@ -58,7 +62,7 @@ travel. **S** = stepped. Percentages are of the knob travel.
 |---|---|---|---|---|---|
 | **Beady** | **Zones**: 0–85 % granular, how far back (U); 85–100 % = delay mode, 8 synced steps (S) | **U** | **B**: noon (±3 %) = one grain per clock; towards CCW = regular grains, faster; towards CW = random grains, faster. *Delay mode:* CCW = clock-div ratio (S), CW = L/R time spread | **U**: grain shape SQUARE → DECAY → BELL → SWELL (no envelope below ~12 %) | **B**: noon = off; CW = steady random spread; CCW = sparse random jumps. *Delay mode:* CCW = darker tone, CW = time/pitch drift |
 | **Cloudy** | GRANULAR / STRETCH: **U** (position in the buffer). LOOP: **N**: CCW half = synced note values (longest at CCW), CW half = free time (15 ms → max) | GRANULAR: **B** like Beady's density. STRETCH / LOOP: **U** feedback | **U** (grain size / window / loop length) | **Zones**: 0–37 % low-pass opens; 37–75 % high-pass closes in; 75–100 % diffuser (GRANULAR: grain shape on the lower 75 %) | **U** stereo spread |
-| **Ringy** | **U** damping (CW = longer) | **U** brightness | **U** structure | **U** position | **B**: TUNE ±24 st, noon detent; ±1 st fine zone within ±10 % of noon |
+| **Ringy** | **U** damping (CW = longer) | **U** position | **U** structure | **U** brightness | **B**: TUNE ±24 st, noon detent; ±1 st fine zone within ±10 % of noon |
 | **Dryads** | **N**: CCW → noon = −12 → +7 st, noon → CW = +7 → +24 st (Body B vs A) | **U** | **Zones**: 4 coupling regimes (knots at 25/50/75 %; antiphase near 75 %) | **N** (overlapping): low-pass opens up to ~55 %, high-pass rises from ~45 % | **Zones**: < 34 % pluck/sustain, 34–72 % vactrol sag cycles, > 72 % fast/chaotic |
 | **Tryads** | **Zones**: 11 voicings (interpolated) | **U** (per-edge profiles) | **Zones**: 6-knot 3-edge topology | **Zones**: 5-knot per-edge tilt | **Zones**: < 30 % / 30–72 % / > 72 % as Dryads |
 | **Bark** | **N**: CCW → noon = off (clean, oversampled); noon → CW = sample-rate reduction 44 kHz → ~150 Hz | **U** bias (FOLD on DRYAD) | **U** drive (BITS on BITCRUSH) | **B**: LP ← 45–55 % flat → HP | **U**: 0 = same bias both sides, CW = opposed L/R |
@@ -179,7 +183,8 @@ hard to tell apart; the LED 2/3 number flash identifies the shade.
   - Changing shade or effect clears the buffer (~25 ms of silence).
 
 ### Ringy — gold (MODAL only)
-DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
+DAMPING / POSITION / STRUCTURE; X = BRIGHTNESS, Y = TUNE. POSITION is on FEEDBACK so it has a CV input (Rings has
+CV on POSITION); BRIGHTNESS takes the tone slot. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
 - **Implementation notes (M4, `dsp/ringy.hpp`):** 16 modes (Rings: up to 64), partials kept below fs/4 so high notes
   have fewer modes; Q capped at 20 000 (longest ring ~1 min). Odd modes → left, even → right (Rings' out/aux).
   On Ringy PITCH_1 is the pitch input, so it no longer modulates TIME (the PITCH_2 stepped S&H still does).
