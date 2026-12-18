@@ -40,13 +40,32 @@ whenever the effect has one. That keeps the panel labels meaningful across effec
 | **Beady** (orange) | TIME + SIZE macro; fully CW = delay mode | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
 | **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY × HI-FI/LO-FI (6) | Freeze |
 | **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
-| **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | 15 body pairs | Cycle burst / freeze |
-| **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | 17 body triples | Cycle burst / freeze |
+| **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | none: 15 body pairs on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
+| **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | none: 17 body triples on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
 | **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — (unused) |
 | **Sap** (purple) | per mode (below) | per mode | per mode | per mode's 4th knob | WIDTH | LATEX · WOUND · CONE · SLICE · BURL | Hold (freeze the internal modulators) |
 | **Delay** (red) | TIME (hybrid sync/free) | FEEDBACK | WEAR (Tape) / SKEW (Ping Pong) | TONE | WIDTH | TAPE · PING PONG | Freeze (infinite repeat) |
 
 Global, all effects: **REVERB** = MODE+POT_2, **DRY/WET** = MODE+POT_6.
+
+### Knob response (as implemented)
+
+**U** = unipolar (CCW = none/min → CW = max). **B** = bipolar (noon = neutral, the two sides do opposite or different
+things). **N** = two zones split at noon (each half has its own law). **Zones** = more than two regions along the
+travel. **S** = stepped. Percentages are of the knob travel.
+
+| Effect | TIME | FEEDBACK | AMOUNT | X | Y |
+|---|---|---|---|---|---|
+| **Beady** | **Zones**: 0–85 % granular, TIME + SIZE grow together (U); 85–100 % = delay mode, 8 synced steps (S) | **U** | **B**: noon (±3 %) = one grain per clock; towards CCW = regular grains, faster; towards CW = random grains, faster. *Delay mode:* CCW = clock-div ratio (S), CW = L/R time spread | **U**: grain shape SQUARE → DECAY → BELL → SWELL (no envelope below ~12 %) | **B**: noon = off; CW = steady random spread; CCW = sparse random jumps. *Delay mode:* CCW = darker tone, CW = time/pitch drift |
+| **Cloudy** | GRANULAR / STRETCH: **U** (position in the buffer). LOOP: **N**: CCW half = synced note values (longest at CCW), CW half = free time (15 ms → max) | GRANULAR: **B** like Beady's density. STRETCH / LOOP: **U** feedback | **U** (grain size / window / loop length) | **Zones**: 0–37 % low-pass opens; 37–75 % high-pass closes in; 75–100 % diffuser (GRANULAR: grain shape on the lower 75 %) | **U** stereo spread |
+| **Ringy** | **U** damping (CW = longer) | **U** brightness | **U** structure | **U** position | **B**: TUNE ±24 st, noon detent; ±1 st fine zone within ±10 % of noon |
+| **Dryads** | **N**: CCW → noon = −12 → +7 st, noon → CW = +7 → +24 st (Body B vs A) | **U** | **Zones**: 4 coupling regimes (knots at 25/50/75 %; antiphase near 75 %) | **N** (overlapping): low-pass opens up to ~55 %, high-pass rises from ~45 % | **Zones**: < 34 % pluck/sustain, 34–72 % vactrol sag cycles, > 72 % fast/chaotic |
+| **Tryads** | **Zones**: 11 voicings (interpolated) | **U** (per-edge profiles) | **Zones**: 6-knot 3-edge topology | **Zones**: 5-knot per-edge tilt | **Zones**: < 30 % / 30–72 % / > 72 % as Dryads |
+| **Bark** | **U** sample-rate reduction, off below 1 % | **U** bias (FOLD on DRYAD) | **U** drive (BITS on BITCRUSH) | **B**: LP ← 45–55 % flat → HP | **U**: 0 = same bias both sides, CW = opposed L/R |
+
+Other knobs: **TIME MOD / FEEDBACK MOD / AMOUNT MOD** = **B** attenuverters (noon ±3 % = off, CW = positive, CCW =
+inverted). **REVERB** = **N**: lower half = send 0 → full (decay short), upper half = decay longer and diffusion
+denser. **DRY/WET** = **U** crossfade (noon = 50/50). **Z** (Dryads/Tryads) = **S**: 15 / 17 body sets, with hysteresis.
 
 ### Attenuverters **[D]**
 - Noon = off (±3 % dead zone); clockwise = positive depth; counter-clockwise = inverted.

@@ -5,7 +5,7 @@ Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects f
 
 > **Status: in progress.** Beady (orange, tested on hardware), Cloudy (white), Ringy (gold), Dryads (green),
 > Tryads (turquoise) and Bark (brown) are implemented and
-> build to a `.uf2`; the other effects and the global reverb are not ported yet. See the design docs below.
+> build to a `.uf2`, with the global reverb (MODE + POT_2); Sap and Delay are not ported yet. See the design docs below.
 >
 > **Latest firmware:** the `kastle-crescent.uf2` asset of the [firmware-latest pre-release](../../releases/tag/firmware-latest),
 > rebuilt on every push (`scripts/publish_fw.sh`).
