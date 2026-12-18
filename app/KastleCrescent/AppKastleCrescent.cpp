@@ -41,20 +41,22 @@ void AppKastleCrescent::Init()
         return FancyPot::Create({.pot = pot, .layer = layer, .initial_value = init, .midi_cc = midi,
                                  .deadzone = deadzone, .freeze = freeze});
     };
-    // docs/UI.md §2: every effect parameter on NORMAL; SHIFT + a parameter knob = its modulation amount
-    // (SHIFT + POT_1 = INPUT GAIN and SHIFT + POT_2 = OUTPUT GAIN belong to the SDK base)
+    // docs/UI.md §2: every effect parameter on NORMAL; MODE + a parameter knob = its modulation amount (for the jack
+    // next to it); SHIFT keeps the stock Kastle gains / rhythm / tempo and carries the globals
     pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::STEREO, true, true);
     pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_2, L::NORMAL, POT_HALF, cc::FILTER);
     pots_[static_cast<size_t>(Pot::AMOUNT)] = mk(HP::POT_4, L::NORMAL, POT_HALF, cc::AMOUNT);
     pots_[static_cast<size_t>(Pot::TIME)] = mk(HP::POT_5, L::NORMAL, POT_HALF, cc::TIME, false, true);
     pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF / 2, cc::FEEDBACK);
-    pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::SHIFT, POT_MAX, cc::AMOUNT_MOD);
-    pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_5, L::SHIFT, POT_HALF, cc::TIME_MOD, true);
-    pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_6, L::SHIFT, POT_HALF, cc::FEEDBACK_MOD, true);
-    pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::MODE, POT_MIN, FancyPot::NO_MIDI);
-    pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::MODE, POT_HALF, FancyPot::NO_MIDI);
-    pots_[static_cast<size_t>(Pot::MODE_TIME)] = mk(HP::POT_5, L::MODE, POT_MAX * 13 / 20, FancyPot::NO_MIDI);
-    pots_[static_cast<size_t>(Pot::MODE_AMOUNT)] = mk(HP::POT_4, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
+    pots_[static_cast<size_t>(Pot::Y_MOD)] = mk(HP::POT_1, L::MODE, POT_MAX, FancyPot::NO_MIDI, true);
+    pots_[static_cast<size_t>(Pot::X_MOD)] = mk(HP::POT_2, L::MODE, POT_MAX, FancyPot::NO_MIDI, true);
+    pots_[static_cast<size_t>(Pot::SIZE_BODY)] = mk(HP::POT_3, L::MODE, POT_MAX * 13 / 20, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::MODE, POT_MAX, cc::AMOUNT_MOD);
+    pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_5, L::MODE, POT_HALF, cc::TIME_MOD, true);
+    pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_6, L::MODE, POT_HALF, cc::FEEDBACK_MOD, true);
+    pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::SHIFT, POT_MIN, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::PITCH)] = mk(HP::POT_4, L::SHIFT, POT_HALF, FancyPot::NO_MIDI, true);
+    pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::SHIFT, POT_HALF, FancyPot::NO_MIDI);
     for (auto &pot : pots_)
         pot->Init(AUDIO_LOOP_RATE);
 
@@ -260,8 +262,9 @@ void AppKastleCrescent::UiLoop()
 
     // ---- Modulation: every knob takes the jack next to it (docs/UI.md §2) ----
     //   TIME     <- MODE jack x TIME MOD          FEEDBACK <- RESET jack x FEEDBACK MOD
-    //   AMOUNT   <- AMOUNT jack x AMOUNT MOD      X        <- FEEDBACK (PARAM_1) jack, unity
-    //   Y        <- PITCH_1 + PITCH_2 (stepped S&H at the clock), unity; on Ringy (Y = TUNE) both are 1 V/oct
+    //   AMOUNT   <- AMOUNT jack x AMOUNT MOD      X        <- FEEDBACK (PARAM_1) jack x X MOD
+    //   Y        <- PITCH_1 + PITCH_2 (stepped S&H at the clock) x Y MOD; on Ringy (Y = TUNE) both are 1 V/oct
+    //   (the MOD amounts are MODE + the knob)
     if (time_sh_trigger_)
     {
         time_sh_trigger_ = false;
@@ -279,19 +282,20 @@ void AppKastleCrescent::UiLoop()
     amount += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_AMOUNT),
                                        Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::AMOUNT_MOD)));
 
-    const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X)) + Kastle2::hw.GetAnalogValue(CV_X);
+    const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X)) +
+                      apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_X), P(Pot::X_MOD)->GetValue());
     const int32_t cv_free = Kastle2::hw.GetAnalogValue(CV_FREE);
     int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y));
     if (effect_ != Effect::RINGY)  // Ringy: Y = TUNE, so the PITCH jacks go to its pitch at 1 V/oct instead
-        y += cv_free + cv_step_;
+        y += apply_pot_mod_attenuvert(cv_free + cv_step_, P(Pot::Y_MOD)->GetValue());
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
     reverb_.SetAmount(pot01(P(Pot::REVERB)->GetValue())); // retried next loop if the audio thread hasn't consumed it
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
     // MODE + AMOUNT: PITCH / TUNE, +-24 st with a noon detent (Ringy's TUNE law); MODE + TIME: SIZE / Z
-    const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::MODE_AMOUNT)->GetValue()));
-    const float mode_time = pot01(P(Pot::MODE_TIME)->GetValue());
+    const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::PITCH)->GetValue()));
+    const float mode_time = pot01(P(Pot::SIZE_BODY)->GetValue());  // SIZE (Beady) / BODY (Dryads, Tryads)
     // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
     // Ringy: PITCH_1 + PITCH_2 (S&H) at 1 V/oct around C3; Dryads / Tryads: C3 + TUNE (MODE + AMOUNT) only
     const float note =
