@@ -17,13 +17,13 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 
 "Label" is the existing FX Wizard panel print.
 
-| Pot (label) | NORMAL | SHIFT | SHIFT + MODE |
+| Pot (label) | NORMAL | SHIFT | MODE (held) |
 |---|---|---|---|
 | POT_1 (TIME MOD) | **TIME MOD** (attenuverter) | INPUT GAIN | — (free) |
 | POT_2 (FEEDBACK MOD) | **FEEDBACK MOD** (attenuverter) | **Y**: effect parameter, "stereo" family | **REVERB** (one knob) |
 | POT_3 (LFO MOD) | LFO MOD | RHYTHM | — (free) |
 | POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter) | — (free) |
-| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | — (free) |
+| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | **Z**: Dryads/Tryads body set (stepped); free on the others |
 | POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **X**: effect parameter, "filter / colour" family | **DRY/WET** |
 | POT_7 (LFO) | LFO | TEMPO | — (free) |
 
@@ -46,16 +46,19 @@ whenever the effect has one. That keeps the panel labels meaningful across effec
 | **Sap** (purple) | per mode (below) | per mode | per mode | per mode's 4th knob | WIDTH | LATEX · WOUND · CONE · SLICE · BURL | Hold (freeze the internal modulators) |
 | **Delay** (red) | TIME (hybrid sync/free) | FEEDBACK | WEAR (Tape) / SKEW (Ping Pong) | TONE | WIDTH | TAPE · PING PONG | Freeze (infinite repeat) |
 
-Global, all effects: **REVERB** = SHIFT+MODE+POT_2, **DRY/WET** = SHIFT+MODE+POT_6.
+Global, all effects: **REVERB** = MODE+POT_2, **DRY/WET** = MODE+POT_6.
 
 ### Attenuverters **[D]**
 - Noon = off (±3 % dead zone); clockwise = positive depth; counter-clockwise = inverted.
 - The source is FX Wizard's for that knob (internal LFO / rungler + the matching patch input); only the destination changes.
 - **X, Y, REVERB and DRY/WET have no attenuverter.** FW 1.7's assignable LFO-MOD destinations could target them later. **[Q]**
 
-### REVERB (SHIFT+MODE+POT_2) **[P]**
+### REVERB (MODE+POT_2) **[D]**
 A one-knob Beads-style macro. 0 = bypassed (no CPU). Turning up first raises the send, then over the top half
 lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry and the wet signal.
+Implementation (`dsp/reverb.hpp`): a fixed-point port of the Clouds reverb (MIT), mixed additively (dry kept at
+about −1 dB at full send, wet added; Clouds' own crossfade halved and phase-cancelled the dry). Lower half: send
+0 → full, decay 0.5; upper half: decay 0.5 → 0.95 and denser diffusion. Its own 32 KB buffer; ~16–18 % CPU when on.
 
 ## 3. Buttons
 
@@ -65,7 +68,7 @@ lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry 
 | **MODE held, tap SHIFT** | **Previous shade** (MODE pressed first) | **[D]** |
 | **SHIFT + MODE held 2 s**, no pot touched | **Next effect**. Each effect remembers its shade. | **[D]** |
 | SHIFT held, tap MODE (SHIFT pressed first) | Tap tempo (unchanged) | [D] |
-| SHIFT + MODE + POT_2 / POT_6 | REVERB / DRY/WET. Touching a pot cancels the 2 s effect change. | [D] |
+| MODE + POT_2 / POT_5 / POT_6 | REVERB / Z (Dryads, Tryads) / DRY/WET. Touching a pot cancels the MODE-tap shade change. | [D] |
 | MODE + POT_7 | SWING (unchanged) | [D] |
 | SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[D]** |
 | SHIFT + MODE held 10 s | Clear memory (unchanged) | [D] |
@@ -148,8 +151,9 @@ DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 
   RESET also drops a strum still in the excitation filter. Estimated ~35–40 % of one core (not yet measured).
 
 ### Dryads — green / Tryads — turquoise (separate effects)
-- Shades = **body materials**, the part that doesn't morph well: Dryads 15 pairs from WOOD/SKIN/METAL/REED/TWIN-T,
-  Tryads 17 triples (Crescent's MORPH stops, made discrete).
+- **No shades:** the body materials are on **Z = MODE + TIME**, a stepped selector over Dryads' 15 pairs from
+  WOOD/SKIN/METAL/REED/TWIN-T and Tryads' 17 triples (Crescent's MORPH stops). LED 2/3 flash the set number on a
+  change; the MODE CV offsets Z. Stepped, not morphing: a blend runs both body models at once, which Tryads can't afford.
 - TIME = RATIO, FEEDBACK = DRIVE, AMOUNT = COUPLE, X = FILTER, Y = CYCLE amount (pluck → sustain → vactrol → chaos).
 - PITCH_1 = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
 - **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, fixed-point per

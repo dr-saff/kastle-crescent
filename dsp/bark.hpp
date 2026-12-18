@@ -192,7 +192,8 @@ public:
                 hp1_[c] = hp2_[c] = lp_[c] = 0;
     }
 
-    KC_FASTCODE void Process(const int16_t *in_l, const int16_t *in_r, int16_t *out_l, int16_t *out_r, size_t n)
+    // runs from flash (XIP cache), not RAM: ~9 % CPU, and RAM is tight once the reverb buffer is in
+    __attribute__((noinline)) void Process(const int16_t *in_l, const int16_t *in_r, int16_t *out_l, int16_t *out_r, size_t n)
     {
         using namespace bark_detail;
         const P &p = p_;

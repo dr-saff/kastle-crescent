@@ -16,6 +16,7 @@ namespace
 alignas(4) uint8_t g_pool[kc::Beady::kBufBytes]; // shared audio memory pool (one effect runs at a time)
 static_assert(kc::Cloudy::kBufBytes <= sizeof(g_pool));
 static_assert(sizeof(kc::Dryads) <= sizeof(g_pool) && sizeof(kc::Tryads) <= sizeof(g_pool));
+alignas(4) int16_t g_reverb[kc::Reverb::kSize]; // global reverb (its own memory: it runs after every effect)
 
 inline float pot01(int32_t v) { return static_cast<float>(constrain(v, POT_MIN, POT_MAX)) / static_cast<float>(POT_MAX); }
 inline uint32_t now_ms() { return to_ms_since_boot(get_absolute_time()); }
@@ -48,8 +49,9 @@ void AppKastleCrescent::Init()
     pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_2, L::SHIFT, POT_HALF, cc::STEREO, true, true);
     pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::SHIFT, POT_MAX, cc::AMOUNT_MOD);
     pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_6, L::SHIFT, POT_HALF, cc::FILTER);
-    pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::SHIFT_MODE, POT_MIN, FancyPot::NO_MIDI);
-    pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::SHIFT_MODE, POT_HALF, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::MODE, POT_MIN, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::MODE, POT_HALF, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::Z)] = mk(HP::POT_5, L::MODE, POT_MIN, FancyPot::NO_MIDI);
     for (auto &pot : pots_)
         pot->Init(AUDIO_LOOP_RATE);
 
@@ -64,6 +66,7 @@ void AppKastleCrescent::Init()
     }
     shade_ = shades_[static_cast<size_t>(effect_)];
 
+    reverb_.Init(g_reverb, SAMPLE_RATE);
     StartEffect(effect_);
     prev_layer_ = Kastle2::hw.GetLayer();
     inited_ = true;
@@ -103,6 +106,7 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
     {
         for (size_t i = 0; i < 2 * size; ++i)
             output[i] = static_cast<q15_t>((input[i] * d) >> 15);
+        reverb_.Process(output, size); // keeps ringing across the switch
         return;
     }
     std::atomic_signal_fence(std::memory_order_acquire);
@@ -154,6 +158,8 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         output[2 * i] = static_cast<q15_t>((il[i] * d + ol[i] * w) >> 15);
         output[2 * i + 1] = static_cast<q15_t>((ir[i] * d + orr[i] * w) >> 15);
     }
+    // global reverb after DRY/WET: fed by the dry and the wet signal (bypassed at 0)
+    reverb_.Process(output, size);
 }
 
 void AppKastleCrescent::UiLoop()
@@ -249,7 +255,7 @@ void AppKastleCrescent::UiLoop()
     const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X));
     const int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y));
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
-    // TODO(reverb): P(Pot::REVERB) drives the global one-knob reverb once it is ported.
+    reverb_.SetAmount(pot01(P(Pot::REVERB)->GetValue())); // retried next loop if the audio thread hasn't consumed it
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
@@ -269,13 +275,25 @@ void AppKastleCrescent::UiLoop()
     }
     else if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
     {
+        // Z (MODE + TIME): stepped body-set selector, offset by the MODE CV; LED 2/3 flash the number on a change
+        const int32_t n = effect_ == Effect::DRYADS ? kc::Dryads::kShades : kc::Tryads::kShades;
+        z_idx_ = Stepped(constrain(P(Pot::Z)->GetValue(), POT_MIN, POT_MAX), POT_MAX, n, z_idx_);
+        cv_z_off_ = Stepped(constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V), ADC_5V, n,
+                            static_cast<uint8_t>(cv_z_off_));
+        const uint8_t set = static_cast<uint8_t>((z_idx_ + cv_z_off_) % n);
+        if (set != body_set_)
+        {
+            body_set_ = set;
+            flash_count_ = static_cast<uint8_t>(set + 1);
+            flash_t0_ = now_ms();
+        }
         kc::Dryads::Controls c; // same layout for both
         c.ratio = pot01(time);      // RATIO
         c.drive = pot01(feedback);  // DRIVE
         c.couple = pot01(amount);   // COUPLE
         c.filter = pot01(x);        // FILTER (loop tilt)
         c.cycle = pot01(y);         // CYCLE
-        c.shade = shade_;           // body materials
+        c.shade = body_set_;        // body materials (Z)
         c.note = note;              // Body A pitch
         c.hold = freeze_gate_;      // TRIG gate high: sustain the cycle
         if (effect_ == Effect::DRYADS)

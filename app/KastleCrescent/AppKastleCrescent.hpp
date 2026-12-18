@@ -23,6 +23,7 @@
 #include "apps/KastleCrescent/dsp/ringy.hpp"
 #include "apps/KastleCrescent/dsp/coupled.hpp"
 #include "apps/KastleCrescent/dsp/bark.hpp"
+#include "apps/KastleCrescent/dsp/reverb.hpp"
 
 namespace kastle2
 {
@@ -57,10 +58,8 @@ public:
         // Ringy (gold): MODAL only
         {"RINGY", 1, {0xFFD000}},
         // Dryads (green) / Tryads (turquoise): one tint per body set (the hue is the hint, LED 2/3 flash the number)
-        {"DRYADS", 15, {0x40FF40, 0x80FF00, 0x00FF60, 0xC0FF80, 0x00C000, 0x60FF30, 0x30FF90, 0xA0FF40, 0x00FF20,
-                        0x50E050, 0x90FF90, 0x20B020, 0x70FF00, 0x00E070, 0x40C040}},
-        {"TRYADS", 17, {0x00FFC0, 0x40FFE0, 0x00E0A0, 0x80FFF0, 0x00C0C0, 0x20FFB0, 0x60E0E0, 0x00FFE8, 0x00B090,
-                        0x40FFC8, 0x90FFE0, 0x00D0B0, 0x30C0A0, 0x00FFD8, 0x70F0D0, 0x00A0A0, 0x50FFF0}},
+        {"DRYADS", 1, {0x40FF40}}, // body pairs on Z (MODE + TIME), not shades
+        {"TRYADS", 1, {0x00FFC0}}, // body triples on Z
         // Bark (brown, shown as dim amber / red-orange): S-CURVE HARD FOLD TRI SHRED CRUSH DRYAD
         {"BARK", 7, {0x803000, 0x902000, 0x704010, 0xA02800, 0x602808, 0x501800, 0x704000}},
     };
@@ -84,8 +83,9 @@ private:
         Y,            // SHIFT P2
         AMOUNT_MOD,   // SHIFT P4
         X,            // SHIFT P6
-        REVERB,       // SHIFT+MODE P2
-        DRY_WET,      // SHIFT+MODE P6
+        REVERB,       // MODE P2
+        DRY_WET,      // MODE P6
+        Z,            // MODE P5: Dryads/Tryads body set (stepped)
         COUNT
     };
 
@@ -134,6 +134,7 @@ private:
     kc::Cloudy cloudy_;
     kc::Ringy ringy_;
     kc::Bark bark_;
+    kc::Reverb reverb_; ///< global, after DRY/WET
     kc::Dryads *dryads_ = nullptr; ///< placement-constructed in g_pool while active
     kc::Tryads *tryads_ = nullptr;
     volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs
@@ -151,6 +152,20 @@ private:
     std::array<uint8_t, static_cast<size_t>(Effect::COUNT)> shades_{};
     uint8_t shade_ = 0;       ///< effective shade (selected + MODE CV offset)
     int32_t cv_shade_off_ = 0;
+    uint8_t z_idx_ = 0;      ///< Dryads/Tryads: body set from the Z knob (stepped, with hysteresis)
+    int32_t cv_z_off_ = 0;   ///< ... plus the MODE CV offset
+    uint8_t body_set_ = 0;   ///< effective body set
+    /// stepped selector with hysteresis: value in [0, range] -> 0..n-1, keeps `cur` until clearly past a boundary
+    static uint8_t Stepped(int32_t value, int32_t range, int32_t n, uint8_t cur)
+    {
+        const int32_t step = range / n;
+        const int32_t centre = cur * step + step / 2;
+        const int32_t d = value > centre ? value - centre : centre - value;
+        if (cur < n && d <= step / 2 + step / 8)
+            return cur;
+        const int32_t i = value / step;
+        return static_cast<uint8_t>(i < 0 ? 0 : (i >= n ? n - 1 : i));
+    }
     int32_t cv_step_ = 0;
     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
     bool tap_armed_ = false;

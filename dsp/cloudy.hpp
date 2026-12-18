@@ -127,6 +127,15 @@ public:
     uint32_t *source() { return src_; }
     uint32_t *destination() { return dst_; }
 
+    /// Evaluates candidates until about `word_budget` 32-bit words have been compared (bounded CPU per block).
+    void EvaluateSomeCandidates(int32_t word_budget)
+    {
+        const int32_t words = size_ >> 5;
+        do
+            EvaluateNextCandidate();
+        while (!done_ && (word_budget -= words + 2) > 0);
+    }
+
     void EvaluateNextCandidate()
     {
         if (done_)
@@ -446,10 +455,12 @@ public:
 
         if (mode_ == STRETCH)
         {
-            // a window scheduled this block armed a new search: load it, then do bounded work (~n candidates)
+            // a window scheduled this block armed a new search: load it, then do bounded work. The budget keeps the
+            // worst block well inside the audio deadline (an unbounded search overran it at long windows, which
+            // starved the UI loop and dropped audio); an unfinished search keeps its best match so far (as Clouds).
             LoadCorrelator();
-            for (size_t k = 0; k < n && !corr_.done(); ++k)
-                corr_.EvaluateNextCandidate();
+            if (!corr_.done())
+                corr_.EvaluateSomeCandidates(kCorrWordsPerBlock * (int32_t)n / 48);
         }
     }
 
@@ -646,10 +657,10 @@ private:
         if (corr_loaded_)
             return;
         corr_loaded_ = true;
-        // stride 1..2 samples per bit, times 1.25 (Clouds' minimum ratio)
-        int32_t stride_q16 = (ws_ << 16) / 1024;
-        stride_q16 = stride_q16 < 65536 ? 65536 : (stride_q16 > 131072 ? 131072 : stride_q16);
-        int32_t inc = (stride_q16 * 5) >> 2;
+        // at least 1.25 samples per bit (Clouds' minimum ratio), and at most ~224 source bits per window so the
+        // search (bits x candidates) stays bounded: long windows are matched at a coarser resolution
+        int32_t inc = (ws_ << 16) / 224;
+        inc = inc < 81920 ? 81920 : inc;
         int32_t n = SignBits(inc, search_src_, ws_, corr_.source(), cloudy_detail::Correlator::kSrcWords);
         SignBits(inc, search_tgt_ - ws_, ws_ * 2, corr_.destination(), cloudy_detail::Correlator::kDstWords);
         corr_.StartSearch(n, search_tgt_ - ws_ + (ws_ >> 1), inc);
@@ -751,6 +762,7 @@ private:
     Beady grain_;
     cloudy_detail::Diffuser diffuser_;
     cloudy_detail::Correlator corr_;
+    static constexpr int32_t kCorrWordsPerBlock = 480;  // ~15k cycles per 48-sample block
     Mode mode_ = GRANULAR;
     bool lofi_ = false;
     Params p_, pending_;
