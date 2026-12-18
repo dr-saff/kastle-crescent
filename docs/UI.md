@@ -54,32 +54,47 @@ so it also adds space to the dry signal, which is how Beads' reverb works. It is
 
 | Gesture | Action |
 |---|---|
-| MODE tap | Next **effect** (wraps). Each effect remembers its last shade. |
-| MODE hold, release without touching a pot (> 400 ms) | Next **shade** of the current effect. |
-| MODE held + POT_7 | SWING (unchanged). Turning a pot cancels the shade step. |
-| SHIFT + MODE tap | Tap tempo (unchanged). |
-| SHIFT held at power-up / settings gesture | Base settings (unchanged). |
+| MODE tap (< 1.5 s, no pot touched) | Next **shade** of the current effect (wraps). This is the frequent action, so it gets the fast gesture. |
+| **SHIFT long press alone** (≥ 0.8 s, released without touching a pot or MODE) | Next **effect** (wraps). Each effect remembers its last shade. |
+| MODE CV input | Selects the **shade** within the current effect (FX Wizard's CV selects the mode). Sweeping it with the LFO steps through bodies, grain shapes, etc. |
+| MODE held + POT_7 | SWING (unchanged). |
+| MODE hold > 1 s | MIDI learn (Base, unchanged). |
+| SHIFT held + MODE taps | Tap tempo / MIDI channel taps (Base, unchanged). |
+| SHIFT + MODE hold 2 s / 10 s | Settings / clear memory (Base, unchanged). |
 
-Alternatives considered: (a) one flat list of all ~25 variants (too long to cycle); (b) SHIFT + MODE
-for shades (clashes with tap tempo); (c) a pot range picking shades (breaks "no mode + pot combos").
+Gestures already taken in Base and FX Wizard (checked in the SDK source): MODE tap = next mode (FX Wizard
+`kModeShortPressUnder` = 1.5 s); MODE hold > 1 s = MIDI learn; SHIFT + MODE hold 2 s = settings
+(`kBaseTicksEnterSettings`). So **"long press SHIFT+MODE" is not available**. **SHIFT pressed on its own and
+released without touching anything else is not used by Base**, which leaves it free for switching effects.
+
+Why this split: shade counts can grow (Dryad bodies ≈ 10, Tryad's 17-stop path, Bark 6), and cycling 10 shades
+with a "hold" gesture would be tedious. Switching effects is rarer, so it gets the slower gesture.
+
+Alternatives considered: (a) one flat list of all variants (≈ 40, too long to cycle); (b) double-tapping MODE for
+the effect (delays every single tap by about 250 ms); (c) a pot range for picking shades (breaks "no mode + pot
+combos").
 
 Freeze / trigger actions use the **TRIG input** per effect (§5) and not a button combo.
-**[Q]** Is TRIG IN free in FX Wizard's patch-point use, or does it already drive the rungler clock? If
-taken, freeze falls back to "SHIFT + MODE hold".
+**[Q]** Is TRIG IN free in FX Wizard's patch-point use, or does it already drive the rungler clock?
 
 ## 4. LEDs and colours
 
 Three WS2812 RGB LEDs. **[P]** LED 1 = effect colour at the current shade; LED 2 and LED 3 keep FX
-Wizard's roles (LFO / tempo). When MODE is pressed, all three LEDs flash the colour so a new shade can be
-read at a glance.
+Wizard's roles (LFO / tempo).
 
-| Effect | Hue **[D]** | Shades (darkest → lightest) |
+**How many shades can you tell apart?** On a WS2812 about **4–5 shades per hue** are reliably distinguishable
+(brightness plus a small hue/saturation shift). For larger sets the shade colour is a *family hint* rather
+than an exact ID, and the exact index is shown when it changes: **after a shade change, LED 2 and LED 3
+flash the shade number** using Base's existing `FlashNumber` (already used for MIDI channels), then
+return to LFO/tempo. Effect changes flash all three LEDs in the new effect's hue.
+
+| Effect | Hue **[D]** | Shades |
 |---|---|---|
 | Beady | orange | 4 |
 | Cloudy | white | 4 |
 | Ringy | gold | 4 |
-| Dryad | green | 4–5 |
-| Tryad | turquoise | 4–5 |
+| Dryad | green | up to 10 (body pairs) |
+| Tryad | turquoise | up to 10 (stops on the 17-stop path) |
 | Bark | brown | 6 |
 | Sap | purple | 5 |
 | Delay | **blue [P]** | 2–3 |
@@ -152,7 +167,7 @@ Coupled 2-body (Dryad) and 3-body (Tryad) physical-model resonators excited by t
 | A TIME | **RATIO** (Body B/A pitch ratio: −12…+24 st, +7 st at noon) |
 | B FEEDBACK | **DRIVE** |
 | C AMOUNT | **COUPLE + FILTER macro**: coupling rises over the whole range, the body filter opens over the top half |
-| Shades | Body combinations (MORPH stops). Dryad: WOOD·SKIN, SKIN·METAL, METAL·REED, REED·TWIN-T, WOOD·METAL. Tryad: 5 hand-picked stops from its 17-stop 3-material path |
+| Shades | Body combinations (MORPH stops). Dryad: all **10 mixed pairs** of the 5 materials (WOOD, SKIN, METAL, REED, TWIN-T). Tryad: 10 hand-picked stops from its 17-stop 3-material path |
 | Dropped | MORPH (as a continuous control, it becomes the shades), CYCLE (fixed ~0.20) |
 | PITCH_1 input | Body A fundamental (1 V/oct) |
 | TRIG IN | Freeze / CYCLE burst |
@@ -215,4 +230,5 @@ EEPROM, using FX Wizard's save logic. MIDI CC map follows FX Wizard's `cc.hpp`, 
 5. Sap mapping sign-off. (§5)
 6. Delay colour and variants. (§5)
 7. Is TRIG IN free for per-effect actions? (§3)
+9. Gestures: MODE tap = shade, SHIFT long press alone = effect, MODE CV = shade. (§3)
 8. Cloudy SPECTRAL at launch, or later? (PORTING.md)
