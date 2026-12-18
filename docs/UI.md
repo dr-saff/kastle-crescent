@@ -1,6 +1,6 @@
 # Kastle Crescent — UI decisions
 
-Status: **design draft v0.2**. **[D]** = decided, **[P]** = proposal waiting for sign-off, **[Q]** = open question.
+Status: **design draft v0.3**. **[D]** = decided, **[P]** = proposal waiting for sign-off, **[Q]** = open question.
 
 ## 1. Principles **[D]**
 
@@ -38,7 +38,7 @@ whenever the effect has one. That keeps the panel labels meaningful across effec
 | Effect (colour) | TIME | FEEDBACK | AMOUNT | X (SHIFT+FEEDBACK) | Y (SHIFT+FB MOD) | Shades | TRIG IN |
 |---|---|---|---|---|---|---|---|
 | **Beady** (orange) | TIME + SIZE macro; fully CW = delay mode | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
-| **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY (×HI-FI/LO-FI **[P]**) | Freeze |
+| **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY × HI-FI/LO-FI (6) | Freeze |
 | **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
 | **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | 15 body pairs | Cycle burst / freeze |
 | **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | 17 body triples | Cycle burst / freeze |
@@ -67,9 +67,9 @@ lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry 
 | SHIFT held, tap MODE (SHIFT pressed first) | Tap tempo (unchanged) | [D] |
 | SHIFT + MODE + POT_2 / POT_6 | REVERB / DRY/WET. Touching a pot cancels the 2 s effect change. | [D] |
 | MODE + POT_7 | SWING (unchanged) | [D] |
-| SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[P]** |
+| SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[D]** |
 | SHIFT + MODE held 10 s | Clear memory (unchanged) | [D] |
-| MODE held > 1 s alone | MIDI learn (Base). **[P]** Move it to 3 s so a slow "MODE then SHIFT" for previous shade doesn't start learning. | [P] |
+| MODE held **3 s** alone | MIDI learn (Base, moved from 1 s so a slow "MODE then SHIFT" for previous shade doesn't start learning) | **[D]** |
 
 The **press order** tells "previous shade" (MODE first, then SHIFT) apart from tap tempo (SHIFT first,
 then MODE).
@@ -93,7 +93,7 @@ change flashes all three LEDs in the new hue.
 | Effect | Hue | Shades |
 |---|---|---|
 | Beady | orange | 4 |
-| Cloudy | white | 3 (6 with LO-FI) |
+| Cloudy | white | 6 |
 | Ringy | gold | 1 |
 | Dryads | green | 15 |
 | Tryads | turquoise | 17 |
@@ -120,8 +120,9 @@ Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pu
 | GRANULAR | POSITION | DENSITY | SIZE |
 | STRETCH | POSITION | FEEDBACK | SIZE |
 | LOOP DLY | TIME | FEEDBACK | SIZE |
+- **Shades [D]:** each mode in HI-FI (16-bit) and LO-FI (8-bit µ-law, twice the buffer length): GRANULAR, GRANULAR LO-FI,
+  STRETCH, STRETCH LO-FI, LOOP DLY, LOOP DLY LO-FI. The LO-FI shade is the darker one.
 - X = TEXTURE, Y = STEREO spread. Dropped: PITCH, SMEAR (fixed), GRAIN RND (fixed low), Clouds' internal reverb.
-- **[P]** Add HI-FI / LO-FI (8-bit µ-law) as shades: 6 in total. LO-FI also doubles buffer length.
 
 ### Ringy — gold (MODAL only)
 DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 when unpatched). TRIG = strum. Polyphony 1.
@@ -137,7 +138,7 @@ Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped
 - TIME = RATE: a sample-rate reducer before every mode (off at CCW); on BITCRUSH this is its native RATE.
 - FEEDBACK = BIAS (FOLD on DRYAD).
 - AMOUNT = DRIVE (BITCRUSH: BITS). LEVEL is replaced by automatic gain compensation.
-- X = TONE: you asked to drop the filter, but now that there's a slot for it, **[Q] keep TONE or leave X fixed?**
+- X = TONE (bipolar LP ← flat → HP). **[D]**
 - Y = SPREAD: amount of L/R opposing bias (Crescent's BIAS is already stereo-opposed; this separates depth from spread).
 
 ### Sap — purple
@@ -155,7 +156,7 @@ Rule: TIME = the rate-like control, FEEDBACK = resonance/self-interaction, AMOUN
 | Shade | TIME | FEEDBACK | AMOUNT | X | Y |
 |---|---|---|---|---|---|
 | TAPE | TIME | FEEDBACK (0–110 %) | WEAR (drive rises with it) | TONE | WIDTH |
-| PING PONG | TIME | FEEDBACK | SKEW (L/R time offset, new) **[P]** | TONE | WIDTH |
+| PING PONG | TIME | FEEDBACK | SKEW (L/R time offset, new) **[D]** | TONE | WIDTH |
 TIME uses Crescent's mirrored hybrid law: tempo-synced divisions on the left of noon, free time on the right.
 
 ## 6. Trigger input (TRIG IN)
@@ -167,8 +168,9 @@ The trigger input's default meaning is **freeze** (gate high = frozen). Some eff
   it rings at the PITCH_1 pitch even without input audio (like Rings' STRUM jack).
 - **Cycle burst** (Dryads/Tryads): kicks the vactrol feedback cycle; holding the gate sustains it.
 - **Hold** (Sap): freezes the internal modulators (LFO phase / chaos state), so the sweep stops where it is.
-- **Buffer clear** (not used for now): instantly erasing the delay/grain memory so all echoes stop at once.
-  Freeze was chosen instead; clear could later go on a long TRIG pulse or the RESET input. **[Q]**
+- **RESET input = buffer clear [D]:** a trigger instantly erases the delay/grain memory (Beady, Cloudy, Delay) so all
+  echoes stop at once. On the resonators (Ringy, Dryads, Tryads) it damps all ringing. On Sap it resets the modulator phase.
+  **[Q]** In FX Wizard/Base, RESET also resets the rungler/sequencer. Keep both (clear + rungler reset) or buffer clear only?
 - Bark: nothing to freeze. **[Q]** Leave TRIG unused, or use it to sample-and-hold the RATE knob?
 
 ## 7. Persistence
@@ -176,8 +178,5 @@ Effect, shade per effect, and pot catch-up in the 256-byte EEPROM via FX Wizard'
 FX Wizard's `cc.hpp`, plus CCs for shade, X, Y, REVERB and DRY/WET. **[P]**
 
 ## 8. Open questions
-1. Bark: keep TONE on X now that there's room? What should TRIG do on Bark?
-2. Cloudy: add HI-FI/LO-FI as shades (6 total)?
-3. Delay Ping Pong: AMOUNT = SKEW (new) or something else?
-4. OK to move Base settings to 5 s and MIDI learn to 3 s?
-5. Buffer clear: drop it, or put it on RESET / a long TRIG pulse?
+1. Bark: leave TRIG unused, or sample-and-hold the RATE knob?
+2. RESET: buffer clear only, or buffer clear + Base's rungler/sequencer reset?

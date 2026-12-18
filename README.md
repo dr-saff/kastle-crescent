@@ -9,7 +9,7 @@ Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects f
 | Effect | Colour | Shades (discrete variations) |
 |---|---|---|
 | Beady | orange | quality: COLD, SUNNY, TAPE, SCORCH |
-| Cloudy | white | GRANULAR, STRETCH, LOOP DLY (SPECTRAL deferred) |
+| Cloudy | white | GRANULAR, STRETCH, LOOP DLY, each in HI-FI / LO-FI (SPECTRAL deferred) |
 | Ringy | gold | MODAL |
 | Dryads | green | 15 body pairs |
 | Tryads | turquoise | 17 body triples |
