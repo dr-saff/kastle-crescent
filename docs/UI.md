@@ -23,7 +23,7 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 | POT_2 (FEEDBACK MOD) | **FEEDBACK MOD** (attenuverter) | **Y**: effect parameter, "stereo" family | **REVERB** (one knob) |
 | POT_3 (LFO MOD) | LFO MOD | RHYTHM | — (free) |
 | POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **AMOUNT MOD** (attenuverter) | **PITCH / TUNE** (±24 st, noon detent): Beady, Cloudy (GRANULAR, STRETCH), Dryads, Tryads |
-| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | **SIZE** (Beady, independent of TIME) / **Z** (Dryads, Tryads body set, stepped) |
+| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN | **SIZE** (Beady, independent of TIME) / **BODY / Z** (Dryads, Tryads: continuous body morph) |
 | POT_6 (FEEDBACK) | **FEEDBACK**: effect parameter | **X**: effect parameter, "filter / colour" family | **DRY/WET** |
 | POT_7 (LFO) | LFO | TEMPO | — (free) |
 
@@ -40,8 +40,8 @@ whenever the effect has one. That keeps the panel labels meaningful across effec
 | **Beady** (orange) | TIME (how far back); top 15 % = delay mode. SIZE = MODE+TIME, PITCH = MODE+AMOUNT | FEEDBACK | DENSITY | SHAPE (SQR→DECAY→BELL→SWELL) | RANDOM (time/size/pitch/shape jitter + auto-pan) | COLD · SUNNY · TAPE · SCORCH (quality) | Freeze |
 | **Cloudy** (white) | POSITION / TIME (Loop) | DENSITY / FEEDBACK (Stretch & Loop) | SIZE | TEXTURE | STEREO spread | GRANULAR · STRETCH · LOOP DLY × HI-FI/LO-FI (6) | Freeze |
 | **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
-| **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | none: 15 body pairs on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
-| **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | none: 17 body triples on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
+| **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | none: BODY morph over 15 pairs on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
+| **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | none: BODY morph over 17 triples on **Z** (MODE+TIME) | Kick (noise strike); gate held = sustain |
 | **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — (unused) |
 | **Sap** (purple) | per mode (below) | per mode | per mode | per mode's 4th knob | WIDTH | LATEX · WOUND · CONE · SLICE · BURL | Hold (freeze the internal modulators) |
 | **Delay** (red) | TIME (hybrid sync/free) | FEEDBACK | WEAR (Tape) / SKEW (Ping Pong) | TONE | WIDTH | TAPE · PING PONG | Freeze (infinite repeat) |
@@ -69,7 +69,7 @@ forward grains, 15 ms → ~1 s. **PITCH / TUNE** (MODE+AMOUNT) = **B**: ±24 st,
 
 Other knobs: **TIME MOD / FEEDBACK MOD / AMOUNT MOD** = **B** attenuverters (noon ±3 % = off, CW = positive, CCW =
 inverted). **REVERB** = **N**: lower half = send 0 → full (decay short), upper half = decay longer and diffusion
-denser. **DRY/WET** = **U** crossfade (noon = 50/50). **Z** (Dryads/Tryads) = **S**: 15 / 17 body sets, with hysteresis.
+denser. **DRY/WET** = **U** crossfade (noon = 50/50). **Z** (Dryads/Tryads) = **U**: continuous BODY morph across 15 / 17 body sets (CW = later sets).
 
 ### Attenuverters **[D]**
 - Noon = off (±3 % dead zone); clockwise = positive depth; counter-clockwise = inverted.
@@ -186,9 +186,11 @@ DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 
   RESET also drops a strum still in the excitation filter. Estimated ~35–40 % of one core (not yet measured).
 
 ### Dryads — green / Tryads — turquoise (separate effects)
-- **No shades:** the body materials are on **Z = MODE + TIME**, a stepped selector over Dryads' 15 pairs from
-  WOOD/SKIN/METAL/REED/TWIN-T and Tryads' 17 triples (Crescent's MORPH stops). LED 2/3 flash the set number on a
-  change; the MODE CV offsets Z. Stepped, not morphing: a blend runs both body models at once, which Tryads can't afford.
+- **No shades:** the body materials are on **Z = MODE + TIME**, Crescent's continuous MORPH over Dryads' 15 pairs
+  and Tryads' 17 triples of WOOD/SKIN/METAL/REED/TWIN-T; the MODE CV adds to Z. Between two sets the material
+  weights interpolate (reed blends in a half-length read; a body between TWIN-T and a waveguide material runs both
+  models and crossfades), so turning Z never re-strikes the bodies. Some positions cross a mode-locking jump (as on
+  Crescent). CPU: Tryads' worst case is near the top of Z (TWIN-T crossfades, ~79 % emulated).
 - TIME = RATIO, FEEDBACK = DRIVE, AMOUNT = COUPLE, X = FILTER, Y = CYCLE amount (pluck → sustain → vactrol → chaos).
 - PITCH_1 + **TUNE (MODE + AMOUNT, ±24 st)** = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
 - **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, fixed-point per

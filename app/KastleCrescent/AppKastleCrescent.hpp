@@ -159,20 +159,6 @@ private:
     std::array<uint8_t, static_cast<size_t>(Effect::COUNT)> shades_{};
     uint8_t shade_ = 0;       ///< effective shade (selected + MODE CV offset)
     int32_t cv_shade_off_ = 0;
-    uint8_t z_idx_ = 0;      ///< Dryads/Tryads: body set from the Z knob (stepped, with hysteresis)
-    int32_t cv_z_off_ = 0;   ///< ... plus the MODE CV offset
-    uint8_t body_set_ = 0;   ///< effective body set
-    /// stepped selector with hysteresis: value in [0, range] -> 0..n-1, keeps `cur` until clearly past a boundary
-    static uint8_t Stepped(int32_t value, int32_t range, int32_t n, uint8_t cur)
-    {
-        const int32_t step = range / n;
-        const int32_t centre = cur * step + step / 2;
-        const int32_t d = value > centre ? value - centre : centre - value;
-        if (cur < n && d <= step / 2 + step / 8)
-            return cur;
-        const int32_t i = value / step;
-        return static_cast<uint8_t>(i < 0 ? 0 : (i >= n ? n - 1 : i));
-    }
     int32_t cv_step_ = 0;
     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
     bool tap_armed_ = false;

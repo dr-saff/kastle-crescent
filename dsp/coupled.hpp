@@ -140,7 +140,8 @@ public:
         float ratio = 0.5f;
         float filter = 0.5f;
         float cycle = 0.2f;
-        uint8_t shade = 0;
+        uint8_t shade = 0;   // a body set (used when morph < 0)
+        float morph = -1.0f; // BODY (Z), continuous 0..1 across the body sets (Crescent's MORPH); < 0 = use shade
         float note = 48.0f;
         bool hold = false;
     };
@@ -195,10 +196,21 @@ public:
         const float kc = clamp_f(c.couple, 0.0f, 1.0f);
         const float cyc = c.hold ? (c.cycle > 0.9f ? clamp_f(c.cycle, 0.0f, 1.0f) : 0.9f) : clamp_f(c.cycle, 0.0f, 1.0f);
         const float note = clamp_f(c.note, 24.0f, 108.0f);
-        s.shade = c.shade < kShades ? c.shade : 0;
+        // material weights: Crescent's morph, linear between neighbouring body sets
+        const float morph = c.morph >= 0.0f ? clamp_f(c.morph, 0.0f, 1.0f)
+                                             : (float)(c.shade < kShades ? c.shade : 0) / (float)(kShades - 1);
         float w[3][5] = {};
-        for (int b = 0; b < NB; ++b)
-            w[b][Material(s.shade, b)] = 1.0f;
+        {
+            const float pm = morph * (float)(kShades - 1);
+            int idx = (int)pm;
+            idx = idx > kShades - 2 ? kShades - 2 : idx;
+            const float fr = pm - (float)idx;
+            for (int b = 0; b < NB; ++b)
+            {
+                w[b][Material((uint8_t)idx, b)] += 1.0f - fr;
+                w[b][Material((uint8_t)(idx + 1), b)] += fr;
+            }
+        }
         float m_skin = 0, m_metal = 0, m_reed = 0, m_twint = 0;
         for (int b = 0; b < NB; ++b)
             m_skin += w[b][1], m_metal += w[b][2], m_reed += w[b][3], m_twint += w[b][4];
@@ -353,8 +365,11 @@ public:
             bs.body_bias = q15(sgn * body_bias);
             bs.body_dc = sat(q15(sgn * body_bias));
             bs.therm = q15(sgn * therm);
-            bs.reed = wr > 0.5f;
-            bs.svf = wt > 0.5f;
+            // Crescent: reed blends in a half-length read; a body between TWIN-T and a waveguide material runs
+            // both and crossfades (mode 2)
+            bs.w_reed = wr > 0.005f ? q15(wr) : 0;
+            bs.svf_blend = q15(wt);
+            bs.mode = wt <= 0.005f ? 0 : (wt >= 0.995f ? 1 : 2);
         }
         s.body_scale = q12(body_drv / 1.35f);
         s.body_norm = q12(1.35f / (1.0f + 0.92f * (body_drv - 1.0f)));
@@ -380,20 +395,15 @@ public:
         if (!pending_dirty_)
             return;
         std::atomic_signal_fence(std::memory_order_acquire);
-        const uint8_t old_shade = st_.shade;
         st_ = pending_;
         std::atomic_signal_fence(std::memory_order_release);
         pending_dirty_ = false;
-        if (st_.shade != old_shade)
+        for (int b = 0; b < NB; ++b)  // Crescent: a path a body doesn't run rests at zero (it fades in from there)
         {
-            for (int b = 0; b < NB; ++b)  // the unused path of a body that changed material starts from rest
-            {
-                if (st_.b[b].svf)
-                    body_[b].lp = body_[b].wg_dc = body_[b].ap_x = body_[b].ap_y = 0;
-                else
-                    body_[b].ic1 = body_[b].ic2 = 0;
-            }
-            snap_ = true;
+            if (st_.b[b].mode == 1)
+                body_[b].lp = body_[b].wg_dc = body_[b].ap_x = body_[b].ap_y = 0;
+            else if (st_.b[b].mode == 0)
+                body_[b].ic1 = body_[b].ic2 = 0;
         }
     }
 
@@ -432,7 +442,7 @@ public:
     float Env(int b) const { return env_[b]; }
     float Choke(int b) const { return choke_[b]; }
     float TargetLen(int b) const { return st_.target_len[b]; }
-    bool IsSvf(int b) const { return st_.b[b].svf; }
+    bool IsSvf(int b) const { return st_.b[b].mode == 1; }
 
 private:
     struct BodyStatic
@@ -440,7 +450,8 @@ private:
         int32_t f_lp_c = 0, f_hp_c = 0, b_bias = 0, b_dc = 0, b_norm = 32767, b_fold = 0;
         int32_t disp = 0, ext_wg = 0, ext_sv = 0, co_wg = 0, body_bias = 0, body_dc = 0, therm = 0;
         uint8_t fwd = 0, rev = 0;
-        bool reed = false, svf = false;
+        int32_t w_reed = 0, svf_blend = 0;  // q15
+        uint8_t mode = 0;                     // 0 = waveguide, 1 = TWIN-T SVF, 2 = both, crossfaded
     };
     struct Static
     {
@@ -649,8 +660,8 @@ private:
                     co += mul15(cf3 - co, bs.b_fold);
                 }
                 const int32_t fm_in = clamp_i(y_fwd >> 1, -32767, 32767);
-                int32_t y;
-                if (!bs.svf)
+                int32_t y_wg = 0, y_sv = 0;
+                if (bs.mode != 1)
                 {
                     // waveguide
                     int16_t *d = dl_[b];
@@ -663,8 +674,11 @@ private:
                     }
                     len = clamp_i(len, 4 << 16, (int32_t)(kDLen - 6) << 16);
                     int32_t rd = ReadDelay(d, bd.wr, len);
-                    if (bs.reed)  // reed: rd += 1.0 * (-rd - rd_half)
-                        rd = -ReadDelay(d, bd.wr, len >> 1);
+                    if (bs.w_reed)  // reed (blended): rd += w_reed * (-rd - rd_half)
+                    {
+                        const int32_t rd_h = ReadDelay(d, bd.wr, len >> 1);
+                        rd += mul15(-rd - rd_h, bs.w_reed);
+                    }
                     bd.lp += mul15(rd - bd.lp, br.lp_eff);
                     bd.wg_dc += mul15(bd.lp * 256 - bd.wg_dc, 131);  // 0.004; Q23 so it settles to < 1 LSB
                     int32_t sig = bd.lp - (bd.wg_dc >> 8);
@@ -682,9 +696,9 @@ private:
                     const int32_t wr_val = mul12(sat(wr_raw + bs.body_bias) - bs.body_dc, s.body_norm);
                     bd.wr = (bd.wr + 1u) & kDMask;
                     d[bd.wr] = (int16_t)clamp_i(wr_val >> 1, -32767, 32767);
-                    y = sig;
+                    y_wg = sig;
                 }
-                else
+                if (bs.mode != 0)
                 {
                     // TWIN-T: TPT state-variable filter with soft-limited states
                     // states ic1/ic2 in Q23, g / a2 in Q17 (so low bodies keep their damping and don't limit-cycle)
@@ -695,7 +709,7 @@ private:
                     int32_t a1 = (int32_t)((1u << 30) / (uint32_t)den);  // hardware divider on the RP2040
                     a1 = a1 > 32767 ? 32767 : a1;
                     const int32_t a2 = mul15(g, a1);
-                    int32_t ex = mul12(ext[b], bs.ext_sv) + mul15(co, br.sv_cg);
+                    int32_t ex = mul12(ext[b], bs.ext_sv) + mul15(co, br.sv_cg) + mul15(y_wg, 6554);  // + 0.20 y_wg
                     if (bs.therm)
                         ex += mul15(noise, bs.therm) * 3 + (mul15(noise, bs.therm) * 6554 >> 15);  // x3.2
                     const int32_t ic1 = bd.ic1, ic2 = bd.ic2;
@@ -706,8 +720,9 @@ private:
                     const int32_t v2 = ic2 + mul17(v1, g);
                     bd.ic1 = mul15(sat23(mul15(2 * v1 - ic1, s.inv_sv_ceil)), s.sv_ceil);
                     bd.ic2 = mul15(sat23(mul15(2 * v2 - ic2, s.inv_sv_ceil)), s.sv_ceil);
-                    y = (mul12(v1, 4506) + mul15(v2, 13763)) >> 8;  // 1.10 v1 + 0.42 v2
+                    y_sv = (mul12(v1, 4506) + mul15(v2, 13763)) >> 8;  // 1.10 v1 + 0.42 v2
                 }
+                const int32_t y = bs.mode == 0 ? y_wg : (bs.mode == 1 ? y_sv : y_wg + mul15(y_sv - y_wg, bs.svf_blend));
                 // DC blocker (0.996; state in Q23 so the leak doesn't stall below 256 LSB) and the 2 tanh(x / 2) bound
                 bd.dc_y += (y - bd.dc_x) * 256 - (bd.dc_y >> 8);
                 bd.dc_x = y;

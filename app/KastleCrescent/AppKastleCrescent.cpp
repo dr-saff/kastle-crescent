@@ -315,25 +315,17 @@ void AppKastleCrescent::UiLoop()
     }
     else if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
     {
-        // Z (MODE + TIME): stepped body-set selector, offset by the MODE CV; LED 2/3 flash the number on a change
-        const int32_t n = effect_ == Effect::DRYADS ? kc::Dryads::kShades : kc::Tryads::kShades;
-        z_idx_ = Stepped(constrain(P(Pot::MODE_TIME)->GetValue(), POT_MIN, POT_MAX), POT_MAX, n, z_idx_);
-        cv_z_off_ = Stepped(constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V), ADC_5V, n,
-                            static_cast<uint8_t>(cv_z_off_));
-        const uint8_t set = static_cast<uint8_t>((z_idx_ + cv_z_off_) % n);
-        if (set != body_set_)
-        {
-            body_set_ = set;
-            flash_count_ = static_cast<uint8_t>(set + 1);
-            flash_t0_ = now_ms();
-        }
+        // BODY (Z = MODE + TIME): continuous morph across the body sets (Crescent's MORPH), plus the MODE CV
+        const float body = constrain(mode_time + static_cast<float>(constrain(Kastle2::hw.GetAnalogValue(CV_MODE), 0, ADC_5V)) /
+                                                     static_cast<float>(ADC_5V),
+                                     0.0f, 1.0f);
         kc::Dryads::Controls c; // same layout for both
         c.ratio = pot01(time);      // RATIO
         c.drive = pot01(feedback);  // DRIVE
         c.couple = pot01(amount);   // COUPLE
         c.filter = pot01(x);        // FILTER (loop tilt)
         c.cycle = pot01(y);         // CYCLE
-        c.shade = body_set_;        // body materials (Z)
+        c.morph = body;             // body materials (Z), continuous
         c.note = note + pitch_st;   // Body A pitch: PITCH_1 + TUNE (MODE + AMOUNT)
         c.hold = freeze_gate_;      // TRIG gate high: sustain the cycle
         if (effect_ == Effect::DRYADS)
@@ -342,7 +334,7 @@ void AppKastleCrescent::UiLoop()
         {
             kc::Tryads::Controls t;
             t.ratio = c.ratio, t.drive = c.drive, t.couple = c.couple, t.filter = c.filter, t.cycle = c.cycle;
-            t.shade = c.shade, t.note = c.note, t.hold = c.hold;
+            t.morph = c.morph, t.note = c.note, t.hold = c.hold;
             tryads_->SetControls(t);
         }
     }
