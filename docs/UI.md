@@ -1,6 +1,6 @@
 # Kastle Crescent — UI decisions
 
-Status: **design draft v0.3**. **[D]** = decided, **[P]** = proposal waiting for sign-off, **[Q]** = open question.
+Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **[P]** = proposal waiting for sign-off, **[Q]** = open question.
 
 ## 1. Principles **[D]**
 
@@ -42,7 +42,7 @@ whenever the effect has one. That keeps the panel labels meaningful across effec
 | **Ringy** (gold) | DAMPING | BRIGHTNESS | STRUCTURE | POSITION | TUNE (±24 st on top of PITCH_1) | MODAL only (1 shade) | Strum |
 | **Dryads** (green) | RATIO | DRIVE | COUPLE | FILTER | CYCLE | 15 body pairs | Cycle burst / freeze |
 | **Tryads** (turquoise) | RATIO (11 voicings) | DRIVE | COUPLE | FILTER | CYCLE | 17 body triples | Cycle burst / freeze |
-| **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — **[Q]** |
+| **Bark** (brown) | RATE (sample-rate reduction, off at CCW) | BIAS (FOLD in DRYAD mode) | DRIVE (BITS in BITCRUSH) | TONE (LP ← flat → HP) | SPREAD (L/R bias opposition) | S-CURVE · HARD CLIP · FOLDBACK · TRI CLIP · SHRED · BITCRUSH · DRYAD | — (unused) |
 | **Sap** (purple) | per mode (below) | per mode | per mode | per mode's 4th knob | WIDTH | LATEX · WOUND · CONE · SLICE · BURL | Hold (freeze the internal modulators) |
 | **Delay** (red) | TIME (hybrid sync/free) | FEEDBACK | WEAR (Tape) / SKEW (Ping Pong) | TONE | WIDTH | TAPE · PING PONG | Freeze (infinite repeat) |
 
@@ -170,13 +170,12 @@ The trigger input's default meaning is **freeze** (gate high = frozen). Some eff
 - **Hold** (Sap): freezes the internal modulators (LFO phase / chaos state), so the sweep stops where it is.
 - **RESET input = buffer clear [D]:** a trigger instantly erases the delay/grain memory (Beady, Cloudy, Delay) so all
   echoes stop at once. On the resonators (Ringy, Dryads, Tryads) it damps all ringing. On Sap it resets the modulator phase.
-  **[Q]** In FX Wizard/Base, RESET also resets the rungler/sequencer. Keep both (clear + rungler reset) or buffer clear only?
-- Bark: nothing to freeze. **[Q]** Leave TRIG unused, or use it to sample-and-hold the RATE knob?
+  RESET **also keeps its FX Wizard/Base role** (resetting the rungler/sequencer): one pulse does both. **[D]**
+- Bark: TRIG is unused (nothing to freeze). **[D]**
 
 ## 7. Persistence
 Effect, shade per effect, and pot catch-up in the 256-byte EEPROM via FX Wizard's save logic; MIDI CCs follow
 FX Wizard's `cc.hpp`, plus CCs for shade, X, Y, REVERB and DRY/WET. **[P]**
 
 ## 8. Open questions
-1. Bark: leave TRIG unused, or sample-and-hold the RATE knob?
-2. RESET: buffer clear only, or buffer clear + Base's rungler/sequencer reset?
+None for the UI. Next step: M0 skeleton (see PORTING.md).
