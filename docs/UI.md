@@ -106,6 +106,9 @@ change flashes all three LEDs in the new hue.
 
 Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pure red.
 
+**Shade colours [D]:** all shades of an effect stay close to its main colour, even if neighbouring shades are
+hard to tell apart; the LED 2/3 number flash identifies the shade.
+
 ## 5. Per-effect details
 
 ### Beady — orange

@@ -51,17 +51,18 @@ public:
     };
 
     static inline const EffectInfo kEffects[static_cast<size_t>(Effect::COUNT)] = {
-        // Beady (orange): COLD (pale), SUNNY (golden), TAPE (orange), SCORCH (red-orange)
-        {"BEADY", 4, {0xFFC080, 0xFFB000, 0xFF7000, 0xFF2800}},
-        // Cloudy (white): GRANULAR, STRETCH (cool), LOOP DLY (warm); each LO-FI shade is the darker one
-        {"CLOUDY", 6, {0xFFFFFF, 0x505050, 0xC0E0FF, 0x384858, 0xFFE0B0, 0x584830}},
+        // Shades stay close to the effect's main colour (they may be hard to tell apart: LED 2/3 flash the number).
+        // Beady (orange): COLD, SUNNY, TAPE, SCORCH lean slightly paler -> redder
+        {"BEADY", 4, {0xFF9020, 0xFF8410, 0xFF7808, 0xFF6C00}},
+        // Cloudy (white): GRANULAR, STRETCH (a touch cool), LOOP DLY (a touch warm); each LO-FI shade a bit dimmer
+        {"CLOUDY", 6, {0xFFFFFF, 0xC8C8C8, 0xF0F4FF, 0xC0C4D0, 0xFFF8F0, 0xD0C8C0}},
         // Ringy (gold): MODAL only
         {"RINGY", 1, {0xFFD000}},
         // Dryads (green) / Tryads (turquoise): one tint per body set (the hue is the hint, LED 2/3 flash the number)
         {"DRYADS", 1, {0x40FF40}}, // body pairs on Z (MODE + TIME), not shades
         {"TRYADS", 1, {0x00FFC0}}, // body triples on Z
         // Bark (brown, shown as dim amber / red-orange): S-CURVE HARD FOLD TRI SHRED CRUSH DRYAD
-        {"BARK", 7, {0x803000, 0x902000, 0x704010, 0xA02800, 0x602808, 0x501800, 0x704000}},
+        {"BARK", 7, {0x883000, 0x843000, 0x802E00, 0x7C2E00, 0x782C00, 0x742C00, 0x702A00}},
     };
 
     void Init() override;
