@@ -152,6 +152,14 @@ DAMPING / BRIGHTNESS / STRUCTURE; X = POSITION, Y = TUNE. PITCH_1 = 1 V/oct (C3 
   Tryads 17 triples (Crescent's MORPH stops, made discrete).
 - TIME = RATIO, FEEDBACK = DRIVE, AMOUNT = COUPLE, X = FILTER, Y = CYCLE amount (pluck → sustain → vactrol → chaos).
 - PITCH_1 = Body A pitch. TRIG = cycle burst (gate high = freeze/sustain).
+- **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, fixed-point per
+  sample (waveguides with Q16 fractional length, TWIN-T as a TPT SVF with Q23 states), the vactrol sag governors and
+  smoothing in float once per 48-sample block. Levels track Crescent's float reference within a few percent.
+  Materials are discrete per shade, so the morph between stops is gone (the old 0..1 MORPH stops become shades).
+  TRIG edge = a ~12 ms noise strike into every body (the burst that starts a cycle without input); gate held =
+  CYCLE raised to at least 0.9. RESET silences the bodies. As in Crescent, from COUPLE ~0.15 up the bodies sustain
+  each other after a single hit, and above ~0.5 thermal noise starts them on its own. The engines live in the shared
+  pool (no extra RAM). PITCH_1 is the pitch input here too, so it doesn't modulate RATIO.
 
 ### Bark — brown
 Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped.** All 7 drive modes become shades.

@@ -6,6 +6,8 @@
 #include "common/utils.hpp"
 #include "pico/time.h"
 
+#include <new>
+
 namespace kastle2
 {
 
@@ -13,6 +15,7 @@ namespace
 {
 alignas(4) uint8_t g_pool[kc::Beady::kBufBytes]; // shared audio memory pool (one effect runs at a time)
 static_assert(kc::Cloudy::kBufBytes <= sizeof(g_pool));
+static_assert(sizeof(kc::Dryads) <= sizeof(g_pool) && sizeof(kc::Tryads) <= sizeof(g_pool));
 
 inline float pot01(int32_t v) { return static_cast<float>(constrain(v, POT_MIN, POT_MAX)) / static_cast<float>(POT_MAX); }
 inline uint32_t now_ms() { return to_ms_since_boot(get_absolute_time()); }
@@ -103,7 +106,14 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         return;
     }
     std::atomic_signal_fence(std::memory_order_acquire);
-    if (audio_effect_ == Effect::RINGY)
+    if (audio_effect_ == Effect::DRYADS || audio_effect_ == Effect::TRYADS)
+    {
+        if (audio_effect_ == Effect::DRYADS)
+            RunCoupled(*dryads_, trig_edge, reset, il, ir, ol, orr, size);
+        else
+            RunCoupled(*tryads_, trig_edge, reset, il, ir, ol, orr, size);
+    }
+    else if (audio_effect_ == Effect::RINGY)
     {
         if (trig_edge)
             ringy_.Strum();
@@ -217,7 +227,8 @@ void AppKastleCrescent::UiLoop()
 
     int32_t time = P(Pot::TIME)->GetValue();
     const int32_t time_mod = P(Pot::TIME_MOD)->GetValue();
-    if (effect_ != Effect::RINGY) // Ringy uses PITCH_1 as its 1 V/oct pitch input instead
+    const bool pitched = effect_ == Effect::RINGY || effect_ == Effect::DRYADS || effect_ == Effect::TRYADS;
+    if (!pitched) // the resonators use PITCH_1 as their 1 V/oct pitch input instead
         time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FREE), time_mod);
     time += apply_pot_mod_attenuvert(cv_step_, time_mod);
 
@@ -235,7 +246,31 @@ void AppKastleCrescent::UiLoop()
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
-    if (effect_ == Effect::RINGY)
+    // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
+    const float note =
+        48.0f + 12.0f * static_cast<float>(Kastle2::hw.GetAnalogValue(CV_FREE)) / static_cast<float>(ADC_1V);
+    if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
+    {
+        kc::Dryads::Controls c; // same layout for both
+        c.ratio = pot01(time);      // RATIO
+        c.drive = pot01(feedback);  // DRIVE
+        c.couple = pot01(amount);   // COUPLE
+        c.filter = pot01(x);        // FILTER (loop tilt)
+        c.cycle = pot01(y);         // CYCLE
+        c.shade = shade_;           // body materials
+        c.note = note;              // Body A pitch
+        c.hold = freeze_gate_;      // TRIG gate high: sustain the cycle
+        if (effect_ == Effect::DRYADS)
+            dryads_->SetControls(c);
+        else
+        {
+            kc::Tryads::Controls t;
+            t.ratio = c.ratio, t.drive = c.drive, t.couple = c.couple, t.filter = c.filter, t.cycle = c.cycle;
+            t.shade = c.shade, t.note = c.note, t.hold = c.hold;
+            tryads_->SetControls(t);
+        }
+    }
+    else if (effect_ == Effect::RINGY)
     {
         kc::Ringy::Controls c;
         c.damping = pot01(time);      // DAMPING
@@ -243,8 +278,7 @@ void AppKastleCrescent::UiLoop()
         c.structure = pot01(amount);  // STRUCTURE
         c.position = pot01(x);        // POSITION
         c.tune = pot01(y);            // TUNE (+-24 st, noon detent)
-        // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
-        c.note = 48.0f + 12.0f * static_cast<float>(Kastle2::hw.GetAnalogValue(CV_FREE)) / static_cast<float>(ADC_1V);
+        c.note = note;
         ringy_.SetControls(c);
     }
     else if (effect_ == Effect::CLOUDY)
@@ -290,7 +324,17 @@ void AppKastleCrescent::StartEffect(Effect e)
     // shared pool can be re-initialised here. Init() zeroes the pool (~0.3 ms) and builds the engine's tables.
     switching_ = true;
     std::atomic_signal_fence(std::memory_order_seq_cst);
-    if (e == Effect::RINGY)
+    if (e == Effect::DRYADS)
+    {
+        dryads_ = new (g_pool) kc::Dryads();
+        dryads_->Init(SAMPLE_RATE);
+    }
+    else if (e == Effect::TRYADS)
+    {
+        tryads_ = new (g_pool) kc::Tryads();
+        tryads_->Init(SAMPLE_RATE);
+    }
+    else if (e == Effect::RINGY)
         ringy_.Init(SAMPLE_RATE);
     else if (e == Effect::CLOUDY)
         cloudy_.Init(g_pool, SAMPLE_RATE);
