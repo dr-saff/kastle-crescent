@@ -31,4 +31,7 @@ cmake -S "$SDK/code" -B "$ROOT/build/fw" -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYP
 cmake --build "$ROOT/build/fw" --target "$TARGET" -j"$(getconf _NPROCESSORS_ONLN)"
 mkdir -p "$ROOT/dist"
 cp "$ROOT/build/fw/output/kastle2-$TARGET.uf2" "$ROOT/dist/$TARGET.uf2"
+# tracked copy, committed with the sources it was built from
+mkdir -p "$ROOT/firmware"
+cp "$ROOT/dist/$TARGET.uf2" "$ROOT/firmware/$TARGET.uf2"
 ls -la "$ROOT/dist/$TARGET.uf2"
