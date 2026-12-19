@@ -33,10 +33,36 @@ using beady_detail::clamp_f;
 using beady_detail::clamp_i;
 using beady_detail::soft_clip_q15;
 
-// Topology-preserving-transform state-variable filter, Q30 coefficients, int64 products (stable up to Nyquist).
+// Topology-preserving-transform state-variable filter, 32-bit only (mantissa + shift, stable up to Nyquist).
 struct Svf
 {
-    int32_t a1 = 0, a2 = 0, a3 = 0, k = 0;  // Q30, Q30, Q30, Q15
+    struct Coef
+    {
+        uint16_t m = 0;
+        uint8_t sh = 0;
+        static Coef From(float c)
+        {
+            Coef k;
+            if (c <= 0.0f)
+                return k;
+            int sh = 0;
+            float scale = 32768.0f;
+            while (sh < 20 && c * (scale * 2.0f) < 65536.0f)
+                ++sh, scale *= 2.0f;
+            float m = c * scale;
+            k.m = (uint16_t)(m > 65535.0f ? 65535.0f : m + 0.5f);
+            k.sh = (uint8_t)sh;
+            return k;
+        }
+        inline int32_t Mul(int32_t x) const
+        {
+            const int32_t hi = (x >> 15) * (int32_t)m;
+            const int32_t lo = (int32_t)(((uint32_t)(x & 0x7FFF) * (uint32_t)m) >> 15);
+            return (hi + lo) >> sh;
+        }
+    };
+    Coef a1, a2, a3;
+    int32_t k = 0;  // Q15 (<= 2.0 -> <= 65536)
     int32_t ic1[2] = {0, 0}, ic2[2] = {0, 0};
 
     /// f = cutoff / sample rate (< 0.5), q = resonance (>= 0.5)
@@ -45,25 +71,28 @@ struct Svf
         float g = std::tan(3.14159265f * f);
         float kk = 1.0f / q;
         float A1 = 1.0f / (1.0f + g * (g + kk));
-        a1 = (int32_t)(A1 * 1073741824.0f);
-        a2 = (int32_t)(g * A1 * 1073741824.0f);
-        a3 = (int32_t)(g * g * A1 * 1073741824.0f);
+        a1 = Coef::From(A1);
+        a2 = Coef::From(g * A1);
+        a3 = Coef::From(g * g * A1);
         k = (int32_t)(kk * 32768.0f);
     }
     void Reset() { ic1[0] = ic1[1] = ic2[0] = ic2[1] = 0; }
 
-    // x in q15 audio units; states keep 4 extra fraction bits
+    // x in q15 audio units; states keep 4 extra fraction bits (bounded to < 2^26 so Coef::Mul can't overflow)
     template <bool kHighPass>
     inline int32_t Process(int ch, int32_t x)
     {
         const int32_t x4 = x * 16;
         const int32_t v3 = x4 - ic2[ch];
-        const int32_t v1 = (int32_t)(((int64_t)a1 * ic1[ch] + (int64_t)a2 * v3) >> 30);
-        const int32_t v2 = ic2[ch] + (int32_t)(((int64_t)a2 * ic1[ch] + (int64_t)a3 * v3) >> 30);
-        ic1[ch] = 2 * v1 - ic1[ch];
-        ic2[ch] = 2 * v2 - ic2[ch];
+        const int32_t v1 = a1.Mul(ic1[ch]) + a2.Mul(v3);
+        const int32_t v2 = ic2[ch] + a2.Mul(ic1[ch]) + a3.Mul(v3);
+        ic1[ch] = clamp_i(2 * v1 - ic1[ch], -(1 << 24), 1 << 24);
+        ic2[ch] = clamp_i(2 * v2 - ic2[ch], -(1 << 24), 1 << 24);
         if (kHighPass)
-            return (x4 - (int32_t)(((int64_t)k * v1) >> 15) - v2) >> 4;
+        {
+            const int32_t kv1 = (v1 >> 15) * k + (((v1 & 0x7FFF) * k) >> 15);
+            return (x4 - kv1 - v2) >> 4;
+        }
         return v2 >> 4;
     }
 };
@@ -406,6 +435,7 @@ public:
                 else
                 {
                     xf_len_ = xf_left_ = tail_n_;
+                    xf_inv_q15_ = xf_len_ > 0 ? (32768 / xf_len_) : 0;
                 }
                 was_frozen_ = freeze_;
             }
@@ -575,7 +605,9 @@ private:
         }
         if (xf_left_ > 0)
         {
-            int32_t g = (xf_left_ << 15) / xf_len_;
+            int32_t g = xf_left_ * xf_inv_q15_;
+            if (g > 32767)
+                g = 32767;
             x += ((tail_[xf_len_ - xf_left_] - x) * g) >> 15;
             --xf_left_;
         }
@@ -654,7 +686,7 @@ private:
         }
     }
 
-    void Schedule(Window &w)
+    __attribute__((noinline)) void Schedule(Window &w)
     {
         int32_t next = corr_.best_match();
         corr_loaded_ = false;
@@ -688,7 +720,7 @@ private:
         search_tgt_ = target;
     }
 
-    void LoadCorrelator()
+    __attribute__((noinline)) void LoadCorrelator()
     {
         if (corr_loaded_)
             return;
@@ -704,7 +736,7 @@ private:
         corr_.StartSearch(n, search_tgt_ - span + (span >> 1), inc);
     }
 
-    int32_t SignBits(int32_t inc, int32_t src, int32_t size, uint32_t *dst, int max_words)
+    __attribute__((noinline)) int32_t SignBits(int32_t inc, int32_t src, int32_t size, uint32_t *dst, int max_words)
     {
         int32_t phase = 0, n = 0;
         uint32_t bits = 0, cnt = 0;
@@ -777,7 +809,8 @@ private:
             loop_dur_ = p_.loop_dur;
         }
         ++loop_phase_;
-        int32_t g = loop_phase_ >= kLoopXfade ? 32767 : (loop_phase_ << 15) / kLoopXfade;
+        static_assert(kLoopXfade == 64, "shift assumes 64-sample crossfade");
+        int32_t g = loop_phase_ >= kLoopXfade ? 32767 : (loop_phase_ << 9);
         int32_t back = loop_dur_ - loop_phase_ + loop_point_ + 4;
         l = Rd(head - back);
         r = p_.spread ? Rd(head - back - p_.spread) : l;
@@ -813,7 +846,7 @@ private:
     uint8_t sh_phase_ = 0;
     int32_t fb_l_ = 0, fb_r_ = 0, fb_hp_ = 0, freeze_lp_ = 0;
     int16_t tail_[kTail] = {};
-    int32_t tail_n_ = 0, xf_left_ = 0, xf_len_ = 0;
+    int32_t tail_n_ = 0, xf_left_ = 0, xf_len_ = 0, xf_inv_q15_ = 0;
     // STRETCH
     Window win_[2];
     int32_t span_ = 512;  // source span of the last scheduled window

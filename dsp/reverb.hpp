@@ -118,7 +118,11 @@ public:
     /// Ducking of the dry signal (q15) to apply with ProcessWet (0 when bypassed).
     int32_t Duck() const { return p_.on ? p_.duck : 0; }
     /// The output sample from the dry/mix sample x and its wet sample: what Process writes.
-    static inline int32_t Mix(int32_t x, int32_t duck, int32_t wet) { return Clamp(x - Mul(x, duck) + wet); }
+    /// |x| <= 32768 and 0 <= duck <= 3277, so x * duck fits in 32 bits with a single MULS.
+    static inline int32_t Mix(int32_t x, int32_t duck, int32_t wet)
+    {
+        return Clamp(x - ((x * duck + 16384) >> 15) + wet);
+    }
 
 private:
     template <class T, bool kWet>

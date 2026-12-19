@@ -62,6 +62,20 @@ static inline int32_t sat23(int32_t x)
     int32_t y = ax - ((a15 * ((x2 * 4855) >> 15)) >> 15) * 256;
     return x < 0 ? -y : y;
 }
+/// ceil * sat(u / ceil) on Q23 in one step (avoids two mul15 calls around sat23):
+///   u - (4/27 / ceil^2) * u^3, clamped to +-ceil for |u| >= 1.5 * ceil.
+/// k3 = (4/27 / ceil^2) in Q15 (< 3500), lim23 = 1.5 * ceil * 256, ceil23 = ceil * 256.
+static inline int32_t sat23_ceil(int32_t u, int32_t lim23, int32_t ceil23, int32_t k3)
+{
+    const int32_t au = u < 0 ? -u : u;
+    if (au >= lim23)
+        return u < 0 ? -ceil23 : ceil23;
+    const int32_t a15 = au >> 8;                                               // < 73728
+    const int32_t x2 = (int32_t)(((uint32_t)a15 * (uint32_t)a15) >> 15);       // < 165888
+    const int32_t c = (int32_t)(((uint32_t)x2 * (uint32_t)k3) >> 15);          // < 17000
+    const int32_t y = au - ((a15 * c) >> 15) * 256;
+    return u < 0 ? -y : y;
+}
 static inline float tanh_f(float x)
 {
     if (x > -1.5f && x < 1.5f)
@@ -177,10 +191,10 @@ public:
             b = Body{};
         for (int b = 0; b < NB; ++b)
         {
-            sag1_[b] = sag2_[b] = env_[b] = 0.0f;
+            sag1_[b] = sag2_[b] = env_[b] = choke_[b] = 0;
             py_[b] = 0;
         }
-        sag_lfo_ = 0.0f;
+        sag_lfo_ = 0;
         kick_ = 0;
         snap_ = true;
         upd_left_ = 0;
@@ -291,7 +305,8 @@ public:
         const float sust_zone = kc * (1.35f - 0.35f * kc);
         const float body_drv = 1.0f + (tri ? 1.4f : 1.5f) * drv2;
         const float body_bias = (tri ? 0.15f : 0.16f) * drv;
-        s.rail_sag = (tri ? 0.030f : 0.032f) * drv;
+        const float rail_sag = (tri ? 0.030f : 0.032f) * drv;
+        s.rail_sag = q15(rail_sag);
         const float out_pre = 1.0f + (tri ? 3.0f : 3.2f) * drv + (tri ? 5.0f : 5.2f) * drv2;
         const float out_bias = (tri ? 0.32f : 0.34f) * drv;
         float out_fold = ((tri ? 0.16f : 0.18f) * drv + (tri ? 0.62f : 0.65f) * drv2) *
@@ -300,36 +315,43 @@ public:
         const float out_comp = 1.0f / (1.0f + 0.12f * drv);
         const float sag_thr = tri ? 0.30f : 0.34f;
         const float sag_lin = cyc > sag_thr ? clamp_f((cyc - sag_thr) / (1.0f - sag_thr), 0.0f, 1.0f) : 0.0f;
-        s.sag_depth = sag_lin * ((tri ? 1.70f : 1.72f) - (tri ? 0.70f : 0.72f) * sag_lin);
-        s.fast_z = cyc > 0.72f ? clamp_f((cyc - 0.72f) / 0.28f, 0.0f, 1.0f) : 0.0f;
-        const float spd = 1.0f - (tri ? 0.72f : 0.76f) * s.fast_z;
-        s.inv_t1a = 1.0f / (((tri ? 0.020f : 0.018f) + 0.022f * sag_lin) * spd);
-        s.inv_t1r = 1.0f / (((tri ? 0.045f : 0.042f) + (tri ? 0.145f : 0.140f) * sag_lin) * spd);
-        s.inv_t2a = 1.0f / (((tri ? 0.028f : 0.026f) + (tri ? 0.052f : 0.050f) * sag_lin) * spd);
-        s.inv_t2r = 1.0f / (((tri ? 0.065f : 0.060f) + (tri ? 0.230f : 0.220f) * sag_lin) * spd);
-        s.xfm_depth = ((tri ? 0.46f : 0.50f) * m_twint + (tri ? 0.20f : 0.22f) * m_metal +
-                       (tri ? 0.12f : 0.14f) * m_reed + (tri ? 0.08f : 0.10f)) *
-                      (0.18f + 0.82f * kc) * (0.65f + 0.35f * cyc);
-        s.wg_xfm = ((tri ? 0.032f : 0.042f) + (tri ? 0.038f : 0.048f) * m_metal + (tri ? 0.0f : 0.032f) * m_skin +
-                    (tri ? 0.022f : 0.026f) * m_reed + 0.014f * m_twint) *
-                   kc * kc * (0.65f + 0.35f * cyc);
-        const float therm = kc > 0.52f ? (kc - 0.52f) * (tri ? 0.0052f : 0.0055f) * (1.0f + 1.4f * s.sag_depth) : 0.0f;
-        s.rev_tgt = rev_tgt;
+        const float sag_depth = sag_lin * ((tri ? 1.70f : 1.72f) - (tri ? 0.70f : 0.72f) * sag_lin);
+        s.sag_depth = q15(sag_depth);
+        const float fast_z = cyc > 0.72f ? clamp_f((cyc - 0.72f) / 0.28f, 0.0f, 1.0f) : 0.0f;
+        const float lr = tri ? (0.00020f + 0.00050f * fast_z) : (0.00022f + 0.00060f * fast_z);
+        s.lfo_c = q15(clamp_f(lr * (float)kUpd, 0.001f, 0.28f));
+        const float spd = 1.0f - (tri ? 0.72f : 0.76f) * fast_z;
+        const float inv_t1a = 1.0f / (((tri ? 0.020f : 0.018f) + 0.022f * sag_lin) * spd);
+        const float inv_t1r = 1.0f / (((tri ? 0.045f : 0.042f) + (tri ? 0.145f : 0.140f) * sag_lin) * spd);
+        const float inv_t2a = 1.0f / (((tri ? 0.028f : 0.026f) + (tri ? 0.052f : 0.050f) * sag_lin) * spd);
+        const float inv_t2r = 1.0f / (((tri ? 0.065f : 0.060f) + (tri ? 0.230f : 0.220f) * sag_lin) * spd);
+        const float dt_upd = (float)kUpd * inv_sr;
+        static const float kInvSag2[2] = {1.0f / 0.72f, 1.0f / 1.44f};
+        static const float kInvSag3[3] = {1.0f, 1.0f / 1.24f, 1.0f / 0.80f};
+        const float xfm_depth = ((tri ? 0.46f : 0.50f) * m_twint + (tri ? 0.20f : 0.22f) * m_metal +
+                                 (tri ? 0.12f : 0.14f) * m_reed + (tri ? 0.08f : 0.10f)) *
+                                (0.18f + 0.82f * kc) * (0.65f + 0.35f * cyc);
+        const float wg_xfm = ((tri ? 0.032f : 0.042f) + (tri ? 0.038f : 0.048f) * m_metal + (tri ? 0.0f : 0.032f) * m_skin +
+                              (tri ? 0.022f : 0.026f) * m_reed + 0.014f * m_twint) *
+                             kc * kc * (0.65f + 0.35f * cyc);
+        s.wg_xfm = q15(wg_xfm);
+        const float therm = kc > 0.52f ? (kc - 0.52f) * (tri ? 0.0052f : 0.0055f) * (1.0f + 1.4f * sag_depth) : 0.0f;
+        s.rev_tgt = q15(rev_tgt);
 
         for (int b = 0; b < NB; ++b)
         {
             const float ww = w[b][0], ws = w[b][1], wm = w[b][2], wr = w[b][3], wt = w[b][4];
             const float sgn = b == 1 ? -1.0f : 1.0f;
-            float base_r, sv_f;
+            float base_r, sv_f, duff_f, wg_lp_f, ret_base_f, sv_k_base_f;
             BodyStatic &bs = s.b[b];
             if (tri)
             {
                 static const uint8_t kFwd[3] = {2, 0, 1}, kRev[3] = {1, 2, 0};
                 base_r = 0.912f * ww + 0.920f * ws + 0.922f * wm + 0.920f * wr + 0.930f * wt;
-                s.duff[b] = 0.02f * ww + 0.30f * ws + 0.06f * wm + 0.02f * wr;
-                s.wg_lp[b] = 0.36f * ww + 0.52f * ws + 0.80f * wm + 0.54f * wr + 0.62f * wt;
-                s.ret_base[b] = base_r + (0.995f - base_r) * sust_zone;
-                s.sv_k_base[b] = 0.090f - 0.078f * sust_zone;
+                duff_f = 0.02f * ww + 0.30f * ws + 0.06f * wm + 0.02f * wr;
+                wg_lp_f = 0.36f * ww + 0.52f * ws + 0.80f * wm + 0.54f * wr + 0.62f * wt;
+                ret_base_f = base_r + (0.995f - base_r) * sust_zone;
+                sv_k_base_f = 0.090f - 0.078f * sust_zone;
                 sv_f = clamp_f(f[b] * (b == 1 ? (1.0f + 0.10f * ww) : 1.0f), 35.0f, 10500.0f);
                 bs.disp = q15(0.05f * ww + 0.42f * ws + 0.58f * wm + 0.06f * wr);
                 bs.ext_wg = q15(0.72f);
@@ -341,12 +363,12 @@ public:
             else
             {
                 base_r = 0.913f * ww + 0.920f * ws + 0.925f * wm + 0.920f * wr + 0.930f * wt;
-                s.duff[b] = (b == 0 ? 0.02f : 0.03f) * ww + (b == 0 ? 0.30f : 0.34f) * ws +
-                            (b == 0 ? 0.05f : 0.07f) * wm + 0.02f * wr;
-                s.wg_lp[b] = (b == 0 ? 0.38f : 0.34f) * ww + (b == 0 ? 0.54f : 0.48f) * ws +
-                             (b == 0 ? 0.78f : 0.82f) * wm + (b == 0 ? 0.56f : 0.52f) * wr + 0.62f * wt;
-                s.ret_base[b] = base_r + (0.996f - base_r) * sust_zone;
-                s.sv_k_base[b] = (b == 0 ? 0.088f : 0.092f) - (b == 0 ? 0.076f : 0.080f) * sust_zone;
+                duff_f = (b == 0 ? 0.02f : 0.03f) * ww + (b == 0 ? 0.30f : 0.34f) * ws +
+                         (b == 0 ? 0.05f : 0.07f) * wm + 0.02f * wr;
+                wg_lp_f = (b == 0 ? 0.38f : 0.34f) * ww + (b == 0 ? 0.54f : 0.48f) * ws +
+                          (b == 0 ? 0.78f : 0.82f) * wm + (b == 0 ? 0.56f : 0.52f) * wr + 0.62f * wt;
+                ret_base_f = base_r + (0.996f - base_r) * sust_zone;
+                sv_k_base_f = (b == 0 ? 0.088f : 0.092f) - (b == 0 ? 0.076f : 0.080f) * sust_zone;
                 sv_f = b == 0 ? clamp_f(f[0], 35.0f, 9500.0f)
                               : clamp_f(f[1] * (1.0f + 0.18f * ww + 0.12f * wr), 45.0f, 11000.0f);
                 bs.disp = q15((b == 0 ? 0.04f : 0.10f) * ww + (b == 0 ? 0.44f : 0.36f) * ws +
@@ -357,14 +379,30 @@ public:
                 bs.fwd = (uint8_t)(b ^ 1);
                 bs.rev = 0;
             }
-            s.target_len[b] = clamp_f(sr_ / clamp_f(f[b], 44.0f, 5500.0f) - 1.5f, 4.0f, (float)(kDLen - 6));
-            s.target_g[b] = TptG(sv_f, inv_sr);
-            s.w_twint[b] = wt;
-            s.c_tgt[b] = c_tgt[b];
-            s.b_gain[b] = b_gain[b];
+            const float duff_g_f = tri ? 0.42f : (b == 0 ? 0.45f : 0.50f);
+            const float tlen = clamp_f(sr_ / clamp_f(f[b], 44.0f, 5500.0f) - 1.5f, 4.0f, (float)(kDLen - 6));
+            const float tg = TptG(sv_f, inv_sr);
+            const float inv_sc = dt_upd * (tri ? kInvSag3[b] : kInvSag2[b & 1]);
+            s.c1a[b] = q15(clamp_f(inv_sc * inv_t1a, 0.001f, 0.65f));
+            s.c1r[b] = q15(clamp_f(inv_sc * inv_t1r, 0.001f, 0.65f));
+            s.c2a[b] = q15(clamp_f(inv_sc * inv_t2a, 0.001f, 0.55f));
+            s.c2r[b] = q15(clamp_f(inv_sc * inv_t2r, 0.001f, 0.55f));
+            s.target_len[b] = (int32_t)(tlen * 65536.0f);
+            s.target_g[b] = (int32_t)(tg * 131072.0f);
+            s.duff[b] = q15(duff_f);
+            s.duff_g[b] = q15(duff_f * duff_g_f);
+            s.wg_lp[b] = q15(wg_lp_f);
+            s.ret_base[b] = q15(ret_base_f);
+            s.sv_k_base[b] = q15(sv_k_base_f);
+            s.w_twint[b] = q15(wt);
+            s.c_tgt[b] = q12(c_tgt[b]);
+            s.b_gain[b] = q12(b_gain[b]);
+            const float sgn_fm = tri ? 1.0f : (b == 0 ? 1.0f : -1.0f);
+            s.g_fm_scale[b] = q15(sgn_fm * xfm_depth * (tri ? 0.72f : (b == 0 ? 0.72f : 0.78f)));
             bs.body_bias = q15(sgn * body_bias);
             bs.body_dc = sat(q15(sgn * body_bias));
             bs.therm = q15(sgn * therm);
+            bs.therm_sv = q15(sgn * therm * 3.2f);
             // Crescent: reed blends in a half-length read; a body between TWIN-T and a waveguide material runs
             // both and crossfades (mode 2)
             bs.w_reed = wr > 0.005f ? q15(wr) : 0;
@@ -374,8 +412,9 @@ public:
         s.body_scale = q12(body_drv / 1.35f);
         s.body_norm = q12(1.35f / (1.0f + 0.92f * (body_drv - 1.0f)));
         const float sv_ceil = 1.50f / (1.0f + 0.18f * drv);
-        s.sv_ceil = q15(sv_ceil);
-        s.inv_sv_ceil = q15(1.0f / sv_ceil);
+        s.sv_ceil23 = (int32_t)(sv_ceil * 32768.0f * 256.0f);
+        s.sv_lim23 = (int32_t)(1.5f * sv_ceil * 32768.0f * 256.0f);
+        s.sv_k3 = q15((4.0f / 27.0f) / (sv_ceil * sv_ceil));
         s.out_pre = q12(out_pre);
         s.out_bias = q15(out_bias);
         s.out_dc = sat(q15(out_bias));
@@ -409,7 +448,7 @@ public:
 
     KC_FASTCODE void Process(const int16_t *in_l, const int16_t *in_r, int16_t *out_l, int16_t *out_r, size_t n)
     {
-        // the control update runs every kUpd samples (its float math is a large share of the CPU); its per-sample
+        // the control update runs every kUpd samples (split in two halves in different blocks); its per-sample
         // ramps then continue across the following audio blocks
         size_t off = 0;
         while (off < n)
@@ -417,14 +456,14 @@ public:
             if (upd_left_ == 0)
             {
                 if (snap_)
-                    Governors(kUpd);  // after a reset / shade change: both halves now
-                Ramps(kUpd);
+                    Governors();  // after a reset / shade change: both halves now
+                Ramps();
                 upd_left_ = kUpd;
                 gov_due_ = true;
             }
             else if (gov_due_ && upd_left_ <= kUpd / 2)
             {
-                Governors(kUpd);
+                Governors();
                 gov_due_ = false;
             }
             size_t blk = n - off;
@@ -439,30 +478,30 @@ public:
     }
 
     // --- introspection for tests ---
-    float Env(int b) const { return env_[b]; }
-    float Choke(int b) const { return choke_[b]; }
-    float TargetLen(int b) const { return st_.target_len[b]; }
+    float Env(int b) const { return (float)env_[b] * (1.0f / 32768.0f); }
+    float Choke(int b) const { return (float)choke_[b] * (1.0f / 32768.0f); }
+    float TargetLen(int b) const { return (float)st_.target_len[b] * (1.0f / 65536.0f); }
     bool IsSvf(int b) const { return st_.b[b].mode == 1; }
 
 private:
     struct BodyStatic
     {
         int32_t f_lp_c = 0, f_hp_c = 0, b_bias = 0, b_dc = 0, b_norm = 32767, b_fold = 0;
-        int32_t disp = 0, ext_wg = 0, ext_sv = 0, co_wg = 0, body_bias = 0, body_dc = 0, therm = 0;
+        int32_t disp = 0, ext_wg = 0, ext_sv = 0, co_wg = 0, body_bias = 0, body_dc = 0, therm = 0, therm_sv = 0;
         uint8_t fwd = 0, rev = 0;
         int32_t w_reed = 0, svf_blend = 0;  // q15
-        uint8_t mode = 0;                     // 0 = waveguide, 1 = TWIN-T SVF, 2 = both, crossfaded
+        uint8_t mode = 0;                   // 0 = waveguide, 1 = TWIN-T SVF, 2 = both, crossfaded
     };
     struct Static
     {
         uint8_t shade = 0;
         BodyStatic b[NB];
-        float target_len[NB] = {}, target_g[NB] = {}, duff[NB] = {}, wg_lp[NB] = {}, ret_base[NB] = {};
-        float sv_k_base[NB] = {}, w_twint[NB] = {}, c_tgt[NB] = {}, b_gain[NB] = {};
-        float rail_sag = 0, sag_depth = 0, fast_z = 0, inv_t1a = 1, inv_t1r = 1, inv_t2a = 1, inv_t2r = 1;
-        float xfm_depth = 0, wg_xfm = 0, rev_tgt = 0;
+        int32_t target_len[NB] = {}, target_g[NB] = {}, duff[NB] = {}, duff_g[NB] = {}, wg_lp[NB] = {};
+        int32_t ret_base[NB] = {}, sv_k_base[NB] = {}, w_twint[NB] = {}, c_tgt[NB] = {}, b_gain[NB] = {};
+        int32_t g_fm_scale[NB] = {}, c1a[NB] = {}, c1r[NB] = {}, c2a[NB] = {}, c2r[NB] = {};
+        int32_t rail_sag = 0, sag_depth = 0, lfo_c = 33, wg_xfm = 0, rev_tgt = 0;
         bool fold_on = false;
-        int32_t body_scale = 4096, body_norm = 4096, sv_ceil = 49152, inv_sv_ceil = 21845;
+        int32_t body_scale = 4096, body_norm = 4096, sv_ceil23 = 49152 * 256, sv_lim23 = 73728 * 256, sv_k3 = 2158;
         int32_t out_pre = 4096, out_bias = 0, out_dc = 0, w_plain = 4710, w_dry = 4710, w_fld = 0;
     };
     // per-sample (integer) parameters of a body for the current block
@@ -481,16 +520,16 @@ private:
         int32_t a1 = 24576;  // TWIN-T 1 / den (q15), refined every sample
     };
 
-    // Crescent's per-block smoothing constants are for 32-sample blocks (and per-32-sample smoothing of the
-    // 32-sample-step parameters): rescaled to `blk` samples. Precomputed for 48 (pow is slow in soft float).
+    // Crescent's per-block smoothing constants are for 32-sample blocks: rescaled to `blk` samples, Q15.
     struct BlkCoefs
     {
-        float a_len, a_g, a_c, att, rel;
+        int32_t a_len, a_g, a_c, att, rel;
     };
     static void BlockCoefs(int blk, BlkCoefs &k)
     {
+        using coupled_detail::q15;
         const float r = (float)blk / 32.0f;
-        auto per_blk = [r](float a32) { return 1.0f - std::pow(1.0f - a32, r); };
+        auto per_blk = [r](float a32) { return q15(1.0f - std::pow(1.0f - a32, r)); };
         k.a_len = per_blk(0.48f);
         k.a_g = per_blk(0.60f);
         k.a_c = per_blk(0.384f);
@@ -498,101 +537,114 @@ private:
         k.rel = per_blk(NB == 3 ? 0.052f : 0.055f);
     }
 
-    // Crescent dryad_run_blocks, per block: sag governors, smoothing, per-body ramps (float, ~1 kHz)
-    // Split in two halves run in different audio blocks (so no block pays for both): Governors() (sag / smoothing,
-    // mid-period) and Ramps() (the next period's per-sample ramps, at the period start).
-    __attribute__((noinline)) void Governors(int blk)  // flash
+    // Crescent dryad_run_blocks, per kUpd: sag governors, smoothing, per-body ramps (pure integer, RAM)
+    KC_FASTCODE void Governors()
     {
         using namespace coupled_detail;
         const bool tri = NB == 3;
-        BlkCoefs kq;
-        const BlkCoefs &k = blk == kUpd ? kUpd_ : (blk == kBlk ? k48_ : (BlockCoefs(blk, kq), kq));
-        const float dt = (float)blk / sr_;
+        const Static &s = st_;
         if (snap_)
             Snap();
-        const float a_len = k.a_len, a_g = k.a_g, a_c = k.a_c;
+        const int32_t a_len = kUpd_.a_len, a_g = kUpd_.a_g, a_c = kUpd_.a_c;
         if (tri)
         {
-            sm_rev_ += a_c * (st_.rev_tgt - sm_rev_);
-            rev_mix_ = q15(sm_rev_ * 0.55f);
+            sm_rev_ += ((s.rev_tgt - sm_rev_) * a_c) >> 15;
+            rev_mix_ = (sm_rev_ * 18022) >> 15;  // * 0.55
         }
         {
-            float nb = RandF();
-            float lr = tri ? (0.00020f + 0.00050f * st_.fast_z) : (0.00022f + 0.00060f * st_.fast_z);
-            sag_lfo_ += clamp_f(lr * (float)blk, 0.001f, 0.28f) * (nb * (tri ? 0.48f : 0.50f) - sag_lfo_);
+            const int32_t nb = (RandQ15() * (tri ? 15729 : 16384)) >> 15;  // * 0.48 / 0.50
+            sag_lfo_ += ((nb - sag_lfo_) * s.lfo_c) >> 15;
         }
-        const float avg_env = tri ? (env_[0] + env_[1] + env_[NB - 1]) / 3.0f : 0.0f;
-        static const float kInvSag2[2] = {1.0f / 0.72f, 1.0f / 1.44f};
-        static const float kInvSag3[3] = {1.0f, 1.0f / 1.24f, 1.0f / 0.80f};
+        const int32_t avg_env = tri ? (((env_[0] + env_[1] + env_[NB - 1]) * 10923) >> 15) : 0;  // / 3
+#ifdef __GNUC__
+#pragma GCC unroll 1
+#endif
         for (int b = 0; b < NB; ++b)
         {
-            float e_drv = tri ? (0.68f * avg_env + 0.32f * env_[b]) : (0.62f * env_[b] + 0.38f * env_[b ^ 1]);
-            float led = clamp_f((e_drv - (tri ? 0.11f : 0.10f)) * (tri ? 4.6f : 4.8f), 0.0f, 1.0f);
-            float inv_sc = dt * (tri ? kInvSag3[b] : kInvSag2[b & 1]);
-            float c1 = clamp_f(inv_sc * (led > sag1_[b] ? st_.inv_t1a : st_.inv_t1r), 0.001f, 0.65f);
-            sm_len_[b] += a_len * (st_.target_len[b] - sm_len_[b]);
-            sm_g_[b] += a_g * (st_.target_g[b] - sm_g_[b]);
-            sm_c_[b] += a_c * (st_.c_tgt[b] - sm_c_[b]);
-            sag1_[b] += c1 * (led - sag1_[b]);
-            float c2 = clamp_f(inv_sc * (sag1_[b] > sag2_[b] ? st_.inv_t2a : st_.inv_t2r), 0.001f, 0.55f);
-            sag2_[b] += c2 * (sag1_[b] - sag2_[b]);
-            float ch = st_.sag_depth * clamp_f(sag2_[b] * (tri ? 1.85f : 1.90f) - (tri ? 0.05f : 0.04f), 0.0f, 1.0f);
-            choke_[b] = ch > 1.0f ? 1.0f : ch;
+            const int32_t e_drv = tri ? ((22282 * avg_env + 10486 * env_[b]) >> 15)
+                                      : ((20316 * env_[b] + 12452 * env_[b ^ 1]) >> 15);
+            const int32_t led = clamp_i(((e_drv - (tri ? 3604 : 3277)) * (tri ? 18842 : 19661)) >> 12, 0, 32768);
+            sm_len_[b] += mul15(s.target_len[b] - sm_len_[b], a_len);
+            sm_g_[b] += mul15(s.target_g[b] - sm_g_[b], a_g);
+            sm_c_[b] += ((s.c_tgt[b] - sm_c_[b]) * a_c) >> 15;
+            sag1_[b] += ((led - sag1_[b]) * (led > sag1_[b] ? s.c1a[b] : s.c1r[b])) >> 15;
+            sag2_[b] += ((sag1_[b] - sag2_[b]) * (sag1_[b] > sag2_[b] ? s.c2a[b] : s.c2r[b])) >> 15;
+            const int32_t t = clamp_i(((sag2_[b] * (tri ? 7578 : 7782)) >> 12) - (tri ? 1638 : 1311), 0, 32768);
+            choke_[b] = clamp_i(((t >> 1) * s.sag_depth) >> 14, 0, 32768);
         }
     }
 
-    void Snap()
+    inline void Snap()
     {
+        using coupled_detail::mul12;
         for (int b = 0; b < NB; ++b)
         {
             sm_len_[b] = cur_len_[b] = st_.target_len[b];
             sm_g_[b] = cur_g_[b] = st_.target_g[b];
             sm_c_[b] = st_.c_tgt[b];
-            cur_c_[b] = st_.c_tgt[b] * st_.b_gain[b];
+            cur_c_[b] = mul12(st_.c_tgt[b], st_.b_gain[b]);
         }
         sm_rev_ = st_.rev_tgt;
         snap_ = false;
     }
 
-    __attribute__((noinline)) void Ramps(int blk)  // flash
+    KC_FASTCODE void Ramps()
     {
         using namespace coupled_detail;
         const bool tri = NB == 3;
-        const float inv_blk = 1.0f / (float)blk;
+        const Static &s = st_;
         if (snap_)
             Snap();
-        const float max_dlen = 0.45f * (float)blk;
+        // 0.45 * kUpd samples in Q16; division by kUpd (96) is * 683 >> 16
+        constexpr int32_t kMaxDlen = (int32_t)(0.45f * kUpd * 65536.0f);
+#ifdef __GNUC__
+#pragma GCC unroll 1
+#endif
         for (int b = 0; b < NB; ++b)
         {
             const int src = tri ? b : (b ^ 1);
-            const float sgn = tri ? 1.0f : (b == 0 ? 1.0f : -1.0f);
-            const float ch = choke_[b], ch_s = choke_[src];
-            const float eb = env_[b] < 1.15f ? env_[b] : 1.15f;
-            const float len_tgt = sm_len_[b] * (1.0f - st_.duff[b] * eb * eb + st_.rail_sag * eb + (tri ? 0.022f : 0.028f) * ch);
-            const float c_raw = sm_c_[src] * (1.0f - (tri ? 0.95f : 0.96f) * ch_s);
-            const float lfo_m = tri ? (1.0f + 0.12f * st_.sag_depth * sag_lfo_) : (1.0f - sgn * 0.15f * st_.sag_depth * sag_lfo_);
-            const float c_mag = std::fabs(c_raw);
-            const float duff_g = tri ? 0.42f : (b == 0 ? 0.45f : 0.50f);
-            const float c_end = c_raw * lfo_m * st_.b_gain[b];
-            const float len_end = cur_len_[b] + clamp_f(len_tgt - cur_len_[b], -max_dlen, max_dlen);
-            const float g_end = sm_g_[b] * (1.0f + st_.duff[b] * duff_g * eb - st_.rail_sag * eb - (tri ? 0.028f : 0.032f) * ch);
+            const int32_t sgn = tri ? 1 : (b == 0 ? 1 : -1);
+            const int32_t ch = choke_[b], ch_s = choke_[src];
+            const int32_t eb = env_[b] < 37683 ? env_[b] : 37683;  // <= 1.15, Q15
+            const int32_t eb2 = (int32_t)(((uint32_t)eb * (uint32_t)eb) >> 15);
+            const int32_t len_mod = 32768 - ((s.duff[b] * eb2) >> 15) + ((s.rail_sag * eb) >> 15) +
+                                    (((tri ? 721 : 918) * ch) >> 15);
+            const int32_t len_tgt = mul15(sm_len_[b], len_mod);
+            const int32_t len_end = cur_len_[b] + clamp_i(len_tgt - cur_len_[b], -kMaxDlen, kMaxDlen);
+
+            const int32_t c_raw = (sm_c_[src] * (32768 - (((tri ? 31130 : 31457) * ch_s) >> 15))) >> 15;
+            const int32_t lfo_s = (s.sag_depth * sag_lfo_) >> 15;
+            const int32_t lfo_m = 32768 + (((tri ? 3932 : -sgn * 4915) * lfo_s) >> 15);
+            const int32_t c_end = mul12((c_raw * lfo_m) >> 15, s.b_gain[b]);
+            const int32_t c_mag = c_raw < 0 ? -c_raw : c_raw;  // Q12
+
+            const int32_t g_mod = 32768 + ((s.duff_g[b] * eb) >> 15) - ((s.rail_sag * eb) >> 15) -
+                                  (((tri ? 918 : 1049) * ch) >> 15);
+            const int32_t g_end = mul15(sm_g_[b], g_mod);
+
             BodyRun &br = run_[b];
-            br.len_q16 = (int32_t)(cur_len_[b] * 65536.0f);
-            br.d_len_q16 = (int32_t)((len_end - cur_len_[b]) * inv_blk * 65536.0f);
-            float len_fm = sm_len_[b] * st_.wg_xfm;
-            len_fm = len_fm < (tri ? 8.0f : 10.0f) ? len_fm : (tri ? 8.0f : 10.0f);
-            br.len_fm_q16 = (int32_t)(sgn * len_fm * 65536.0f);
-            br.g = (int32_t)(cur_g_[b] * 131072.0f);  // Q17
-            br.d_g = (int32_t)((g_end - cur_g_[b]) * inv_blk * 131072.0f);
-            br.g_fm = q15(4.0f * sgn * sm_g_[b] * st_.xfm_depth * (tri ? 0.72f : (b == 0 ? 0.72f : 0.78f)));  // Q17 out
-            br.c = q12(cur_c_[b]);
-            br.d_c = q12((c_end - cur_c_[b]) * inv_blk);
-            br.ret = q15(st_.ret_base[b] - (tri ? 0.22f : 0.25f) * ch);
-            const float sv_k = st_.sv_k_base[b] + (tri ? 0.44f : 0.46f) * ch;
-            br.sv_k = q15(sv_k);
-            br.lp_eff = q15(st_.wg_lp[b] * (1.0f - (tri ? 0.40f : 0.45f) * ch));
-            br.self_g = (st_.w_twint[b] > 0.05f && c_mag > 0.22f) ? q15(st_.w_twint[b] * (c_mag - 0.22f) * (tri ? 0.82f : 0.85f)) : 0;
-            br.sv_cg = q15((tri ? 0.42f : 0.46f) + (tri ? 0.60f : 0.62f) * sv_k);
+            br.len_q16 = cur_len_[b];
+            br.d_len_q16 = (((len_end - cur_len_[b]) >> 4) * 683) >> 12;  // / 96
+            int32_t len_fm = mul15(sm_len_[b], s.wg_xfm);
+            const int32_t max_fm = (tri ? 8 : 10) << 16;
+            if (len_fm > max_fm)
+                len_fm = max_fm;
+            br.len_fm_q16 = sgn > 0 ? len_fm : -len_fm;
+            br.g = cur_g_[b];
+            br.d_g = ((g_end - cur_g_[b]) * 683) >> 16;  // / 96
+            // g_fm = 4 * sm_g (Q17 -> Q15) * g_fm_scale (Q15) = sm_g * g_fm_scale >> 15
+            br.g_fm = mul15(sm_g_[b], s.g_fm_scale[b]);
+            br.c = cur_c_[b];
+            br.d_c = ((c_end - cur_c_[b]) * 683) >> 16;  // / 96
+            br.ret = s.ret_base[b] - (((tri ? 7209 : 8192) * ch) >> 15);
+            const int32_t sv_k = s.sv_k_base[b] + (((tri ? 14418 : 15073) * ch) >> 15);
+            br.sv_k = sv_k;
+            br.lp_eff = (s.wg_lp[b] * (32768 - (((tri ? 13107 : 14746) * ch) >> 15))) >> 15;
+            // c_mag is Q12 (0.22 = 901); self_g = w_twint * (c_mag - 0.22) * (0.82 / 0.85), Q15
+            br.self_g = (s.w_twint[b] > 1638 && c_mag > 901)
+                            ? (((s.w_twint[b] * (c_mag - 901)) >> 12) * (tri ? 26870 : 27853)) >> 15
+                            : 0;
+            br.sv_cg = (tri ? 13763 : 15073) + (((tri ? 19661 : 20316) * sv_k) >> 15);
             cur_len_[b] = len_end;
             cur_g_[b] = g_end;
             cur_c_[b] = c_end;
@@ -646,19 +698,20 @@ private:
                 BodyRun &br = run_[b];
                 const BodyStatic &bs = s.b[b];
                 const int32_t y_fwd = py_[bs.fwd];
-                const int32_t raw_fb = NB == 3 ? y_fwd + mul15(py_[bs.rev], rev_mix_) : y_fwd;
+                // |py_| <= 65534, |rev_mix_| <= 18022 -> single-cycle MULS
+                const int32_t raw_fb = NB == 3 ? y_fwd + ((py_[bs.rev] * rev_mix_) >> 15) : y_fwd;
                 // bridge: loop tilt (LP then HP), drive, bias, fold
                 br.c += br.d_c;
                 bd.f_lp += mul15(raw_fb - bd.f_lp, bs.f_lp_c);
                 const int32_t hp = mul15(bd.f_hp_y + bd.f_lp - bd.f_hp_x, bs.f_hp_c);
                 bd.f_hp_x = bd.f_lp;
                 bd.f_hp_y = hp;
-                int32_t co = mul15(sat(mul12(clamp_i(hp, -(1 << 20), 1 << 20), br.c) + bs.b_bias) - bs.b_dc, bs.b_norm);
+                int32_t co = ((sat(mul12(clamp_i(hp, -(1 << 20), 1 << 20), br.c) + bs.b_bias) - bs.b_dc) * bs.b_norm) >> 15;
                 if (bs.b_fold > 65)
                 {
                     const int32_t co2 = (co * co) >> 15;
-                    const int32_t cf3 = mul15(co, 32768 - 2 * co2 > 32767 ? 32767 : 32768 - 2 * co2) * 47514 >> 15;  // *1.45
-                    co += mul15(cf3 - co, bs.b_fold);
+                    const int32_t cf3 = (((co * (32768 - 2 * co2 > 32767 ? 32767 : 32768 - 2 * co2)) >> 15) * 47514) >> 15;  // *1.45
+                    co += (((cf3 - co) >> 1) * bs.b_fold) >> 14;
                 }
                 const int32_t fm_in = clamp_i(y_fwd >> 1, -32767, 32767);
                 int32_t y_wg = 0, y_sv = 0;
@@ -678,7 +731,7 @@ private:
                     if (bs.w_reed)  // reed (blended): rd += w_reed * (-rd - rd_half)
                     {
                         const int32_t rd_h = ReadDelay(d, bd.wr, len >> 1);
-                        rd += mul15(-rd - rd_h, bs.w_reed);
+                        rd += (((-rd - rd_h) >> 1) * bs.w_reed) >> 14;
                     }
                     bd.lp += mul15(rd - bd.lp, br.lp_eff);
                     bd.wg_dc += mul15(bd.lp * 256 - bd.wg_dc, 131);  // 0.004; Q23 so it settles to < 1 LSB
@@ -690,9 +743,9 @@ private:
                         bd.ap_y = y1;
                         sig = y1;
                     }
-                    int32_t wr_raw = mul15(sig, br.ret) + mul15(ext[b], bs.ext_wg) + mul15(co, bs.co_wg);
+                    int32_t wr_raw = mul15(sig, br.ret) + ((ext[b] * bs.ext_wg) >> 15) + ((co * bs.co_wg) >> 15);
                     if (bs.therm)
-                        wr_raw += mul15(noise, bs.therm);
+                        wr_raw += (noise * bs.therm) >> 15;
                     wr_raw = mul12(clamp_i(wr_raw, -(1 << 20), 1 << 20), s.body_scale);
                     const int32_t wr_val = mul12(sat(wr_raw + bs.body_bias) - bs.body_dc, s.body_norm);
                     bd.wr = (bd.wr + 1u) & kDMask;
@@ -707,29 +760,27 @@ private:
                     const int32_t g = clamp_i(br.g + mul15(fm_in, br.g_fm), 393, 111411);  // 0.003 .. 0.85
                     const int32_t g15 = g >> 2;
                     const int32_t den = 32768 + ((g15 * (g15 + br.sv_k)) >> 15);
-                    // a1 = 1 / den (q15) by one Newton step from the previous sample's value (den moves slowly):
-                    // a1 *= 2 - den * a1. den is in [1, ~1.9] and a1 in [~0.5, 1], so den * a1 < 2 always
-                    // converges, even after a jump; no division in the audio loop
+                    // a1 = 1 / den (q15) by one Newton step from the previous sample's value (unsigned: den * a1 <= 2.33e9)
                     int32_t a1 = bd.a1;
-                    const int32_t e = (den * a1) >> 15;  // ~32768
+                    const int32_t e = (int32_t)(((uint32_t)den * (uint32_t)a1) >> 15);
                     a1 = (a1 * (65536 - e)) >> 15;
                     a1 = a1 > 32767 ? 32767 : (a1 < 8192 ? 8192 : a1);
                     bd.a1 = a1;
-                    const int32_t a2 = mul15(g, a1);
-                    int32_t ex = mul12(ext[b], bs.ext_sv) + mul15(co, br.sv_cg) + mul15(y_wg, 6554);  // + 0.20 y_wg
-                    if (bs.therm)
-                        ex += mul15(noise, bs.therm) * 3 + (mul15(noise, bs.therm) * 6554 >> 15);  // x3.2
+                    const int32_t a2 = (int32_t)(((uint32_t)g * (uint32_t)a1) >> 15);
+                    int32_t ex = ((ext[b] * bs.ext_sv) >> 12) + ((co * br.sv_cg) >> 15) + ((y_wg * 6554) >> 15);
+                    if (bs.therm_sv)
+                        ex += (noise * bs.therm_sv) >> 15;
                     const int32_t ic1 = bd.ic1, ic2 = bd.ic2;
                     if (br.self_g)
-                        ex += mul15(sat(mul15(ic1 >> 8, 29491) * 2), br.self_g);  // tanh(ic1 * 1.8)
+                        ex += (sat(((ic1 >> 8) * 29491) >> 14) * br.self_g) >> 15;  // tanh(ic1 * 1.8)
                     const int32_t v3 = clamp_i(ex, -(1 << 17), 1 << 17) * 256 - ic2;
                     const int32_t v1 = mul15(ic1, a1) + mul17(v3, a2);
                     const int32_t v2 = ic2 + mul17(v1, g);
-                    bd.ic1 = mul15(sat23(mul15(2 * v1 - ic1, s.inv_sv_ceil)), s.sv_ceil);
-                    bd.ic2 = mul15(sat23(mul15(2 * v2 - ic2, s.inv_sv_ceil)), s.sv_ceil);
-                    y_sv = (mul12(v1, 4506) + mul15(v2, 13763)) >> 8;  // 1.10 v1 + 0.42 v2
+                    bd.ic1 = sat23_ceil(2 * v1 - ic1, s.sv_lim23, s.sv_ceil23, s.sv_k3);
+                    bd.ic2 = sat23_ceil(2 * v2 - ic2, s.sv_lim23, s.sv_ceil23, s.sv_k3);
+                    y_sv = (((v1 >> 8) * 4506) >> 12) + (((v2 >> 8) * 13763) >> 15);  // 1.10 v1 + 0.42 v2
                 }
-                const int32_t y = bs.mode == 0 ? y_wg : (bs.mode == 1 ? y_sv : y_wg + mul15(y_sv - y_wg, bs.svf_blend));
+                const int32_t y = bs.mode == 0 ? y_wg : (bs.mode == 1 ? y_sv : y_wg + ((((y_sv - y_wg) >> 1) * bs.svf_blend) >> 14));
                 // DC blocker (0.996; state in Q23 so the leak doesn't stall below 256 LSB) and the 2 tanh(x / 2) bound
                 bd.dc_y += (y - bd.dc_x) * 256 - (bd.dc_y >> 8);
                 bd.dc_x = y;
@@ -754,14 +805,13 @@ private:
             out_l[i] = (int16_t)Drive(l, s.out_bias, s.out_dc);
             out_r[i] = (int16_t)Drive(r, -s.out_bias, -s.out_dc);
         }
-        // body envelope followers (Crescent: 0.55 attack / 0.055 release per 32-sample block)
-        BlkCoefs kq;
-        const BlkCoefs &k = blk == (size_t)kBlk ? k48_ : (BlockCoefs((int)blk, kq), kq);
-        const float att = k.att, rel = k.rel;
+        // body envelope followers (pure integer, Q15; for blk == 48, / 48 is * 1365 >> 16)
+        const int32_t att = k48_.att, rel = k48_.rel;
         for (int b = 0; b < NB; ++b)
         {
-            const float avg = (float)sum_e[b] / (32768.0f * (float)blk);
-            env_[b] += (avg > env_[b] ? att : rel) * (avg - env_[b]);
+            const int32_t avg = blk == (size_t)kBlk ? (int32_t)(((uint32_t)(sum_e[b] >> 1) * 1365u) >> 15)
+                                                    : (sum_e[b] / (int32_t)(blk ? blk : 1));
+            env_[b] += ((avg - env_[b]) * (avg > env_[b] ? att : rel)) >> 15;
         }
     }
 
@@ -773,10 +823,10 @@ private:
         const int32_t driven = mul12(clamp_i(x, -(1 << 19), 1 << 19), s.out_pre);
         int32_t v;
         if (!s.fold_on)
-            v = mul12(sat(driven + bias) - dc, s.w_plain);
+            v = ((sat(driven + bias) - dc) * s.w_plain) >> 12;
         else
         {
-            v = mul12(sat(driven + bias) - dc, s.w_dry);
+            v = ((sat(driven + bias) - dc) * s.w_dry) >> 12;
             int32_t xf = clamp_i(mul15(driven, 17039), -16 * 32768, 16 * 32768);  // x0.52
             int32_t af = xf < 0 ? -xf : xf, tri = xf;
             if (af > 32768)
@@ -787,18 +837,11 @@ private:
                 if (k & 1)
                     tri = -tri;
             }
-            v += mul12(sat(mul12(tri, 5939)), s.w_fld);  // tanh(tri * 1.45)
+            v += (sat((tri * 5939) >> 12) * s.w_fld) >> 12;  // tanh(tri * 1.45)
         }
-        return mul15(sat(v), 15099);  // 0.96 * 0.48
+        return (sat(v) * 15099) >> 15;  // 0.96 * 0.48
     }
 
-    float RandF()
-    {
-        rng_ ^= rng_ << 13;
-        rng_ ^= rng_ >> 17;
-        rng_ ^= rng_ << 5;
-        return (float)((int32_t)(rng_ >> 8) - 8388608) * (1.0f / 8388608.0f);
-    }
     int32_t RandQ15()
     {
         rng_ ^= rng_ << 13;
@@ -819,9 +862,9 @@ private:
     int32_t py_[NB] = {};
     int32_t rev_mix_ = 0;
     int32_t kick_ = 0;
-    float sag1_[NB] = {}, sag2_[NB] = {}, env_[NB] = {}, choke_[NB] = {};
-    float sm_len_[NB] = {}, sm_g_[NB] = {}, sm_c_[NB] = {}, cur_len_[NB] = {}, cur_g_[NB] = {}, cur_c_[NB] = {};
-    float sag_lfo_ = 0.0f, sm_rev_ = 0.0f;
+    int32_t sag1_[NB] = {}, sag2_[NB] = {}, env_[NB] = {}, choke_[NB] = {};
+    int32_t sm_len_[NB] = {}, sm_g_[NB] = {}, sm_c_[NB] = {}, cur_len_[NB] = {}, cur_g_[NB] = {}, cur_c_[NB] = {};
+    int32_t sag_lfo_ = 0, sm_rev_ = 0;
     uint32_t rng_ = 1;
     int16_t dl_[NB][kDLen];
 };

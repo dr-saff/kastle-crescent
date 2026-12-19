@@ -58,8 +58,16 @@ static inline int32_t fast_sin_q16(uint32_t ph)
 {
     int32_t t = (int32_t)(ph & 0xFFFF) * 2 - 65536;  // -65536..65534 (Q16, -1..1)
     int32_t at = t < 0 ? -t : t;
-    // -4 * t * (1 - |t|)  in Q15:  t(Q16) * (65536 - at)(Q16) >> 17 -> Q15, *4 -> >> 15
-    return (int32_t)(-((int64_t)t * (65536 - at) >> 15));
+    // -4 * t * (1 - |t|)  in Q15:  (t>>1) * ((65536 - at)>>1) >> 13, fits 32 bits (<= 2^30)
+    return -(((t >> 1) * ((65536 - at) >> 1)) >> 13);
+}
+
+/// (x * a) >> 15 with 32-bit multiplies only (0 <= a <= 32767, |x| < 2^30)
+static inline int32_t mul15(int32_t x, int32_t a) { return (x >> 15) * a + (((x & 0x7FFF) * a) >> 15); }
+/// (x * a) >> 16 with 32-bit multiplies only (0 <= x < 2^30, 0 <= a < 2^19)
+static inline int32_t mul16u(uint32_t x, uint32_t a)
+{
+    return (int32_t)((x >> 16) * a + (((x & 0xFFFFu) * (a >> 16)) + (((x & 0xFFFFu) * (a & 0xFFFFu)) >> 16)));
 }
 
 KC_FASTDATA static const uint16_t kUlawDec[128] = {
@@ -289,7 +297,11 @@ public:
     void SetFreeze(bool f) { freeze_ = f; }
 
     /// Mono input (q15), stereo wet output (q15). n frames.
-    KC_FASTCODE void Process(const int16_t *in_l, const int16_t *in_r, int16_t *out_l, int16_t *out_r, size_t n)
+    KC_FASTCODE
+#ifdef __GNUC__
+    __attribute__((optimize("no-unswitch-loops")))
+#endif
+    void Process(const int16_t *in_l, const int16_t *in_r, int16_t *out_l, int16_t *out_r, size_t n)
     {
         using namespace beady_detail;
         const int32_t cap = (int32_t)cap_;
@@ -297,8 +309,10 @@ public:
         const int32_t maxb_q12 = (cap - 6) << 12;
         const bool ulaw = q_ == SCORCH;
         const int32_t tgt_d = p_.delay_mode ? 32767 : 0;
-        const int32_t rscale_q12 = (int32_t)(RateScale(q_) * 4096.0f);
-        const int32_t win_b = (int32_t)(2646.0f * 44000.0f / 44100.0f * RateScale(q_));  // pitch window (buffer samp)
+        static const int32_t kRateQ12[4] = {4096, 3072, 2048, 2048};
+        static const uint32_t kWinB[4] = {2640u, 1980u, 1320u, 1320u};
+        const int32_t rscale_q12 = kRateQ12[q_ & 3];
+        const uint32_t win_b = kWinB[q_ & 3];  // pitch window (buffer samp)
         bool clock_now = clock_tick_;
         clock_tick_ = false;
         if (clear_pos_ < kBufBytes)
@@ -376,10 +390,10 @@ public:
                 wp_rd_q12 = wp_q12 + (uint32_t)(w_frac > 4095 ? 4095 : w_frac);
             }
 
-            // Granular <-> delay crossfade (~90 ms)
+            // Granular <-> delay crossfade (~80 ms)
             if (delay_xfade_ != tgt_d)
             {
-                int32_t step = (tgt_d - delay_xfade_) / 600;
+                int32_t step = (tgt_d - delay_xfade_) >> 9;
                 if (step == 0)
                     step = tgt_d > delay_xfade_ ? 1 : -1;
                 delay_xfade_ += step;
@@ -403,7 +417,7 @@ public:
                     if (--next_spawn_ <= 0)
                     {
                         want = true;
-                        next_spawn_ = p_.random_rate ? (int32_t)(((int64_t)p_.spawn_period * 2 * (Rand() & 0xFFFF)) >> 16)
+                        next_spawn_ = p_.random_rate ? mul16u((uint32_t)p_.spawn_period * 2u, Rand() & 0xFFFFu)
                                                      : p_.spawn_period;
                         if (next_spawn_ < 1)
                             next_spawn_ = 1;
@@ -413,6 +427,9 @@ public:
                     Spawn();
 
                 int32_t wsum = 0;
+#ifdef __GNUC__
+#pragma GCC unroll 1
+#endif
                 for (int gi = 0; gi < kGrains; ++gi)
                 {
                     Grain &g = grains_[gi];
@@ -470,7 +487,7 @@ public:
                 else
                     frz_ofs_ = 0;
                 int32_t bl = bd_back_ - floop + wow_off_q12_;
-                int32_t br = (int32_t)(((int64_t)bd_back_ * p_.r_scale_q15) >> 15) - floop + wow_off_q12_;
+                int32_t br = mul15(bd_back_, p_.r_scale_q15) - floop + wow_off_q12_;
                 if (!p_.drift_on)
                 {
                     dl = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(bl, 2 << 12, maxb_q12), ulaw, mask);
@@ -487,8 +504,8 @@ public:
                     int32_t w0 = ph0 < 32768 ? (int32_t)ph0 : (int32_t)(65535 - ph0);  // q15 triangle, 0 at ph0 wrap
                     w0 = w0 > 32767 ? 32767 : w0;
                     int32_t w1 = 32767 - w0;                                           // 0 at ph1 wrap
-                    int32_t o0 = (int32_t)(((int64_t)ph0 * win_b) >> 4);  // ph (Q16) * win (samples) -> Q12
-                    int32_t o1 = (int32_t)(((int64_t)ph1 * win_b) >> 4);
+                    int32_t o0 = (int32_t)((ph0 * win_b) >> 4);  // ph (Q16) * win (samples) -> Q12 (<= 1.73e8)
+                    int32_t o1 = (int32_t)((ph1 * win_b) >> 4);
                     int32_t a0 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(bl + o0, 2 << 12, maxb_q12), ulaw, mask);
                     int32_t a1 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(bl + o1, 2 << 12, maxb_q12), ulaw, mask);
                     int32_t b0 = ReadQ12(wp_rd_q12 - (uint32_t)clamp_i(br + o0, 2 << 12, maxb_q12), ulaw, mask);
@@ -501,9 +518,9 @@ public:
                     tap_ph_ = (tap_ph_ + tap_inc_) & 0xFFFF;
                     int32_t env;
                     if (tap_ph_ < p_.tap_pw_q16)
-                        env = (int32_t)(((int64_t)tap_ph_ * p_.tap_inv_pw) >> 16);
+                        env = mul16u(tap_ph_, (uint32_t)p_.tap_inv_pw);
                     else
-                        env = 32767 - (int32_t)(((int64_t)(tap_ph_ - p_.tap_pw_q16) * p_.tap_inv_1mpw) >> 16);
+                        env = 32767 - mul16u(tap_ph_ - p_.tap_pw_q16, (uint32_t)p_.tap_inv_1mpw);
                     env = clamp_i(env, 0, 32767);
                     env = 32767 + (((env - 32767) * p_.tap_depth_q15) >> 15);
                     dl = (dl * env) >> 15;

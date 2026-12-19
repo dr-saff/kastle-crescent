@@ -81,7 +81,7 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
 {
     // load meter: time this block, and the gap since the previous one (a late block = an overrun)
     const uint32_t t_start = time_us_32();
-    const uint32_t budget_us = static_cast<uint32_t>(size) * 1000000u / SAMPLE_RATE;
+    const uint32_t budget_us = (static_cast<uint32_t>(size) * 1000000u) / static_cast<uint32_t>(SAMPLE_RATE);
     if (audio_t_prev_ && t_start - audio_t_prev_ > budget_us + budget_us / 2)
         overload_ = true;
     audio_t_prev_ = t_start;
@@ -218,11 +218,22 @@ FASTCODE void AppKastleCrescent::ReverbBlock(q15_t *out, size_t size)
     }
     const int32_t duck = reverb_.Duck();
     const size_t m = rv_n_ < size ? rv_n_ : size;
-    for (size_t i = 0; i < 2 * size; ++i)
-        rv_in_[i] = out[i];
     if (duck != 0 || reverb_.Active())
+    {
         for (size_t i = 0; i < 2 * m; ++i)
-            out[i] = static_cast<q15_t>(kc::Reverb::Mix(out[i], duck, rv_wet_[i]));
+        {
+            const q15_t x = out[i];
+            rv_in_[i] = x;
+            out[i] = static_cast<q15_t>(kc::Reverb::Mix(x, duck, rv_wet_[i]));
+        }
+        for (size_t i = 2 * m; i < 2 * size; ++i)
+            rv_in_[i] = out[i];
+    }
+    else
+    {
+        for (size_t i = 0; i < 2 * size; ++i)
+            rv_in_[i] = out[i];
+    }
     rv_n_ = size;
     rv_busy_ = true;
     while (!(sio_hw->fifo_st & SIO_FIFO_ST_RDY_BITS))

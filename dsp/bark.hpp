@@ -78,8 +78,9 @@ public:
         pending_dirty_ = false;
         SetControls(Controls{});
         ApplyPending();
-        gain_ = 1.0f;
-        env_in_ = env_out_ = 0.0f;
+        gain_q15_ = 32767;
+        gain_target_q15_ = 32767;
+        env_in_q15_ = env_out_q15_ = 0;
     }
 
     void Clear()
@@ -205,8 +206,8 @@ public:
     {
         using namespace bark_detail;
         const P &p = p_;
-        const int32_t g = (int32_t)(gain_ * 32767.0f);
-        const int32_t g_end = (int32_t)(gain_target_ * 32767.0f);
+        const int32_t g = gain_q15_;
+        const int32_t g_end = gain_target_q15_;
         const int32_t dg = (g_end - g) / (int32_t)(n ? n : 1);
         int32_t gi = g;
         uint32_t sum_in = 0, sum_out = 0;
@@ -248,19 +249,32 @@ public:
                 Store(ch ? out_r : out_l, i, y, gi);
             }
         }
-        // automatic gain compensation (block rate): wet level follows the input level, never above unity
-        const float inv = 1.0f / (2.0f * 32768.0f * (float)(n ? n : 1));
-        const float a_in = (float)sum_in * inv, a_out = (float)sum_out * inv;
-        env_in_ += kEnvA * (a_in - env_in_);
-        env_out_ += kEnvA * (a_out - env_out_);
-        gain_ = gain_target_;
-        float tgt = env_out_ > 1e-4f ? env_in_ / env_out_ : 1.0f;
-        tgt = clamp_f(tgt, 0.1f, 1.0f);
-        gain_target_ += 0.25f * (tgt - gain_target_);
+        // automatic gain compensation (block rate, pure integer): wet level follows input level, capped at unity
+        const uint32_t denom = (uint32_t)(n ? 2u * n : 1u);
+        const int32_t a_in = (int32_t)(sum_in / denom);   // Q15
+        const int32_t a_out = (int32_t)(sum_out / denom); // Q15
+        // env in Q23 so 0.03 (983 in Q15) settles smoothly without quantisation stall
+        env_in_q15_ += mul15(a_in * 256 - env_in_q15_, kEnvAQ15);
+        env_out_q15_ += mul15(a_out * 256 - env_out_q15_, kEnvAQ15);
+        gain_q15_ = gain_target_q15_;
+        int32_t tgt = 32767;
+        if (env_out_q15_ > 839)  // > 1e-4 in Q23
+        {
+            const uint32_t ei = env_in_q15_ > 0 ? (uint32_t)env_in_q15_ : 0u;
+            const uint32_t eo = (uint32_t)env_out_q15_;
+            if (ei < eo)
+            {
+                // ei * 32767 / eo without 64-bit: shift both down by 8 (back to Q15, <= 32768)
+                const uint32_t eo15 = eo >> 8;
+                tgt = eo15 ? (int32_t)(((ei >> 8) * 32767u) / eo15) : 32767;
+            }
+        }
+        tgt = clamp_i(tgt, 3277, 32767);  // 0.1 .. 1.0
+        gain_target_q15_ += (tgt - gain_target_q15_) >> 2;  // 0.25
     }
 
     // --- introspection for tests ---
-    float Gain() const { return gain_target_; }
+    float Gain() const { return (float)gain_target_q15_ * (1.0f / 32767.0f); }
     int32_t ShapeForTest(int ch, int32_t x) { return Shape(ch, x); }
 
 private:
@@ -273,7 +287,7 @@ private:
         int32_t crush_q8 = 0, crush_gain_q12 = 4096;
         int32_t w_tri = 32767, w_fld = 0;
     };
-    static constexpr float kEnvA = 0.03f;  // per 48-sample block: ~35 ms
+    static constexpr int32_t kEnvAQ15 = 983;  // 0.03 per 48-sample block: ~35 ms
 
     static float SoftClipF(float x)
     {
@@ -416,7 +430,7 @@ private:
         ei = ei == 0 ? kOsM - 1 : ei - 1;
         os_e_[ch][ei] = se;
         const int32_t *o = &os_o_[ch][oi];          // o[t] = o[K - t]
-        const int32_t e_mid = os_e_[ch][(ei + kOsM - 1) % kOsM];  // e[K - (M - 1)]
+        const int32_t e_mid = os_e_[ch][ei == 0 ? kOsM - 1 : ei - 1];  // e[K - (M - 1)]
         int32_t dacc = 0;
         for (int j = 1; j <= kOsM; ++j)  // o[K-M+j] + o[K-M+1-j]... = o[t = M - j] + o[t = M - 1 + j]
             dacc += kHb[j - 1] * (o[kOsM - j] + o[kOsM - 1 + j]);
@@ -451,7 +465,7 @@ private:
     int32_t dc_x_[2] = {}, dc_y_[2] = {};
     int32_t os_x_[2][4 * kOsM] = {}, os_o_[2][4 * kOsM] = {}, os_e_[2][kOsM] = {};
     int os_xi_[2] = {}, os_oi_[2] = {}, os_ei_[2] = {};
-    float gain_ = 1.0f, gain_target_ = 1.0f, env_in_ = 0.0f, env_out_ = 0.0f;
+    int32_t gain_q15_ = 32767, gain_target_q15_ = 32767, env_in_q15_ = 0, env_out_q15_ = 0;
 };
 
 }  // namespace kc
