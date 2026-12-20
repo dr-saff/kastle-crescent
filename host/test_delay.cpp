@@ -145,14 +145,15 @@ int main()
         CHECK(std::abs(d.TapeDelaySamples() - 22050) < 20, "tape synced 2 beats @ 240bpm = 0.50s");
     }
 
-    // 5. Tape Delay: 110% feedback self-oscillation saturates cleanly without DC rail
+    // 5. Tape Delay: 110% feedback + max wear + max drive self-oscillates hot and saturated without DC rail
     {
         d.Init(g_pool, kSr);
         kc::Delay::Controls c;
         c.mode = kc::Delay::TAPE;
         c.time = 0.55f;
         c.feedback = 1.0f;
-        c.amount = 0.4f;
+        c.amount = 1.0f; // max wear
+        c.drive = 1.0f;  // max drive
         c.tone = 0.5f;
         c.width = 0.8f;
         d.SetControls(c);
@@ -165,7 +166,7 @@ int main()
         for (size_t i = 44100; i < 88200; ++i)
             mean += (double)ol[i];
         mean /= 44100.0 * 32768.0;
-        CHECK(late_rms > 0.05 && late_rms < 0.98, "tape 110% feedback sustains cleanly without rail");
+        CHECK(late_rms > 0.25 && late_rms < 0.98, "tape max fb+wear+drive sustains hot saturated self-oscillation");
         CHECK(std::fabs(mean) < 0.15, "tape self-oscillation has no DC rail");
     }
 

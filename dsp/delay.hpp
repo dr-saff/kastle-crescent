@@ -159,15 +159,17 @@ public:
             const float eff_tone = tone * (1.0f - 0.18f * wear);
             const float hp_tilt = tone > 0.50f ? (tone - 0.50f) * 2.0f : 0.0f;
 
-            const float fb_gain = fbk * (1.02f + 0.36f * fbk * fbk);
+            const float fb_gain = fbk * (0.98f + 0.42f * fbk * fbk);
             const float in_drive = 1.0f + 11.0f * drv * drv + 0.35f * wear;
-            const float fb_drive = 1.15f + 2.8f * fbk + 12.0f * drv * drv + 4.0f * wear * wear;
-            const float inv_fb_norm = 1.0f / (1.0f + 0.70f * (fb_drive - 1.0f));
+            const float fb_drive = 1.0f + 1.8f * fbk * fbk + 8.0f * drv * drv + 4.5f * wear * wear;
+            // Keep saturated feedback ceiling hot (>= 0.58x) so high feedback + drive/wear self-oscillates
+            // into thick, degraded tape saturation instead of collapsing to -20 dBFS.
+            const float inv_fb_norm = clamp_f(1.0f / (1.0f + 0.25f * (fb_drive - 1.0f)), 0.58f, 1.0f);
 
             const float c_lp = 0.068f + 0.89f * eff_tone * eff_tone;
             const float c_hp = 0.005f + 0.29f * hp_tilt * hp_tilt + 0.014f * wear;
             const float dark_comp = c_lp < 0.25f ? (0.25f - c_lp) * 3.8f : 0.0f;
-            const float out_g = (1.25f + dark_comp + c_hp * 1.6f) / (1.0f + 1.35f * drv * drv);
+            const float out_g = (1.15f + dark_comp + c_hp * 1.4f) / (1.0f + 0.35f * drv * drv);
 
             np.td_fb_q12 = clamp_i(static_cast<int32_t>(fb_gain * 4096.0f + 0.5f), 0, 6144);
             np.td_in_drv_q10 = clamp_i(static_cast<int32_t>(in_drive * 1024.0f + 0.5f), 1024, 16384);
@@ -180,19 +182,19 @@ public:
 
             np.wear_q15 = static_cast<int32_t>(wear * 32767.0f + 0.5f);
             np.flut_d_q8 = static_cast<int32_t>(wear * wear * 65.0f * 256.0f + 0.5f);
-            np.hiss_g_q15 = static_cast<int32_t>(wear * wear * 0.042f * 32768.0f + 0.5f);
-            np.crackle_prob = wear > 0.30f ? static_cast<uint32_t>(wear * wear * 24.0f) : 0u;
-            np.crackle_g_q15 = static_cast<int32_t>(0.16f * wear * 32768.0f + 0.5f);
+            np.hiss_g_q15 = static_cast<int32_t>(wear * wear * 0.055f * 32768.0f + 0.5f);
+            np.crackle_prob = wear > 0.30f ? static_cast<uint32_t>(wear * wear * 28.0f) : 0u;
+            np.crackle_g_q15 = static_cast<int32_t>(0.20f * wear * 32768.0f + 0.5f);
             np.drop_prob = wear > 0.25f ? static_cast<uint32_t>(wear * wear * 55.0f) : 0u;
             np.drop_dip_q15 = clamp_i(static_cast<int32_t>((1.0f - 0.72f * wear) * 32768.0f + 0.5f), 4096, 32767);
 
             if (wear > 0.25f)
             {
                 const float g = (wear - 0.25f) * (1.0f / 0.75f);
-                const int32_t steps = clamp_i(static_cast<int32_t>(20.0f - 13.0f * g + 0.5f), 7, 20);
+                const int32_t steps = clamp_i(static_cast<int32_t>(18.0f - 13.0f * g + 0.5f), 5, 18);
                 np.q_steps = steps;
                 np.q_inv_q15 = 32768 / steps;
-                np.q_mix_q15 = clamp_i(static_cast<int32_t>(0.60f * g * g * 32768.0f + 0.5f), 0, 24576);
+                np.q_mix_q15 = clamp_i(static_cast<int32_t>(0.78f * g * g * 32768.0f + 0.5f), 0, 26000);
             }
             else
             {
