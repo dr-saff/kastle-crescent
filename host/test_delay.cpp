@@ -356,6 +356,65 @@ int main()
         CHECK(hot_h3 > clean_h3 * 4.0 && hot_h3 > 0.15, "tape independent DRIVE adds saturation harmonics with WEAR=0");
     }
 
+    // 9c. Varispeed SPEED (SHIFT+POT_4): +-12 st shifts frozen 440 Hz tape loop to 880 Hz / 220 Hz
+    {
+        auto measure_freq = [&](float pitch_st) {
+            d.Init(g_pool, kSr);
+            kc::Delay::Controls c;
+            c.mode = kc::Delay::TAPE;
+            c.time = 0.65f; // ~100 ms loop
+            c.feedback = 0.3f;
+            c.amount = 0.0f;
+            c.drive = 0.0f;
+            c.tone = 0.85f;
+            c.width = 1.0f;
+            c.pitch_st = 0.0f;
+            d.SetControls(c);
+            std::vector<int16_t> z(12000, 0), ol, orr;
+            Run(d, z, z, ol, orr);
+
+            // Record a clean 440 Hz sine at 1x speed
+            std::vector<int16_t> rec(8192, 0);
+            for (size_t i = 0; i < rec.size(); ++i)
+                rec[i] = (int16_t)(16000.0 * std::sin(2.0 * 3.14159265 * 440.0 * (double)i / kSr));
+            Run(d, rec, rec, ol, orr);
+
+            // Freeze and set varispeed pitch_st
+            d.SetFreeze(true);
+            c.pitch_st = pitch_st;
+            d.SetControls(c);
+            std::vector<int16_t> sil(16384, 0);
+            Run(d, sil, sil, ol, orr);
+
+            // Find strongest frequency via coarse DFT scan (immune to loop-seam wrap)
+            double best_f = 0.0, best_mag = -1.0;
+            const size_t st = 6000, len = 4096;
+            for (double f = 180.0; f <= 950.0; f += 5.0)
+            {
+                double re = 0.0, im = 0.0;
+                for (size_t i = 0; i < len; ++i)
+                {
+                    double ang = 2.0 * 3.14159265 * f * (double)i / kSr;
+                    re += (double)ol[st + i] * std::cos(ang);
+                    im += (double)ol[st + i] * std::sin(ang);
+                }
+                double mag = re * re + im * im;
+                if (mag > best_mag)
+                {
+                    best_mag = mag;
+                    best_f = f;
+                }
+            }
+            return best_f;
+        };
+        double f0 = measure_freq(0.0f);
+        double f_up = measure_freq(12.0f);
+        double f_dn = measure_freq(-12.0f);
+        CHECK(std::fabs(f0 - 440.0) < 15.0, "varispeed 0 st stays at 440 Hz");
+        CHECK(std::fabs(f_up - 880.0) < 20.0, "varispeed +12 st shifts frozen loop to 880 Hz");
+        CHECK(std::fabs(f_dn - 220.0) < 15.0, "varispeed -12 st shifts frozen loop to 220 Hz");
+    }
+
     // 10. Mode switch clears incrementally + random control sweep under ASan/UBSan
     {
         d.Init(g_pool, kSr);
@@ -378,6 +437,7 @@ int main()
                 c.tone = rnd01();
                 c.width = rnd01();
                 c.drive = rnd01();
+                c.pitch_st = (rnd01() * 2.0f - 1.0f) * 24.0f;
                 c.mode = (uint8_t)(blk / 250 % 2);
                 c.beat_s = 0.15f + 0.8f * rnd01();
                 d.SetControls(c);

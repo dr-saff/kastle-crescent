@@ -9,7 +9,8 @@
 //   1 = PING PONG: dual cross-fed delay lines (10 ms..0.74 s free or tempo-synced), FEEDBACK, SKEW (bipolar L/R
 //       time offset, noon = symmetric), loop LP TONE, WIDTH (0 = symmetric dual mono, 1 = full L->R bounce).
 //
-// TRIG IN = Freeze (infinite repeat): locks feedback at 100% lossless and mutes new input; releasing resumes decay.
+// SHIFT + POT_4 = SPEED (+-24 st, 0.25x..4x true varispeed motor speed, tracks PARAM_2 CV at 1 V/oct).
+// TRIG IN = Freeze (infinite repeat): locks buffer lossless and plays at SPEED (1 V/oct playable loop).
 //
 // RP2040 notes: the per-sample path is pure 32-bit fixed-point (no float, no int64_t, no divisions).
 // Shares the 128 KiB audio pool (`g_pool`).
@@ -46,15 +47,27 @@ static inline int32_t tape_sat_q15(int32_t x)
     return soft_clip_q15(x + asym);
 }
 
-// Linearly interpolated delay-line read at `back_q8` (Q8 samples behind `wp`), power-of-two `mask`.
-static inline int32_t read_lin_q8(const int16_t *buf, uint32_t mask, uint32_t wp, int32_t back_q8)
+// Linearly interpolated delay-line read at `back_q8` (Q8 tape cells behind fractional write head `wp_i + wp_frac/65536`).
+static inline int32_t read_tape_q8(const int16_t *buf, uint32_t mask, uint32_t wp_i, uint32_t wp_frac, int32_t back_q8)
 {
-    const uint32_t back_i = static_cast<uint32_t>(back_q8 >> 8);
-    const int32_t frac = back_q8 & 255;
-    const uint32_t i0 = (wp - back_i) & mask;
+    const int32_t rel_q8 = back_q8 - static_cast<int32_t>(wp_frac >> 8);
+    const int32_t back_i = rel_q8 >> 8;
+    const int32_t frac = rel_q8 & 255;
+    const uint32_t i0 = (wp_i - static_cast<uint32_t>(back_i)) & mask;
     const uint32_t i1 = (i0 - 1u) & mask;
     const int32_t a = buf[i0];
     const int32_t b = buf[i1];
+    return a + (((b - a) * frac) >> 8);
+}
+
+// Linearly interpolated read at absolute fractional tape position `pos_q16` (used for lossless varispeed freeze).
+static inline int32_t read_abs_q16(const int16_t *buf, uint32_t mask, uint32_t base_i, uint32_t pos_q16)
+{
+    const uint32_t idx = (base_i + (pos_q16 >> 16)) & mask;
+    const uint32_t idx1 = (idx + 1u) & mask;
+    const int32_t frac = static_cast<int32_t>((pos_q16 >> 8) & 255u);
+    const int32_t a = buf[idx];
+    const int32_t b = buf[idx1];
     return a + (((b - a) * frac) >> 8);
 }
 
@@ -63,6 +76,16 @@ static inline int32_t slew_q8(int32_t cur, int32_t target)
 {
     const int32_t diff = target - cur;
     int32_t step = diff >> 11;
+    if (step == 0 && diff != 0)
+        step = diff > 0 ? 1 : -1;
+    return cur + step;
+}
+
+// Snappy motor-inertia slew for varispeed (~5.8 ms time constant: click-free, tracks 1 V/oct stepped CV tightly).
+static inline int32_t slew_speed_q16(int32_t cur, int32_t target)
+{
+    const int32_t diff = target - cur;
+    int32_t step = diff >> 8;
     if (step == 0 && diff != 0)
         step = diff > 0 ? 1 : -1;
     return cur + step;
@@ -95,6 +118,7 @@ public:
         float tone = 0.5f;     // POT_2: loop / wet tone
         float width = 0.7f;    // POT_1: stereo width
         float drive = 0.0f;    // MODE+POT_3: DRIVE (Tape preamp/bias saturation 0..+22 dB; unused on Ping Pong)
+        float pitch_st = 0.0f; // SHIFT+POT_4: SPEED (+-24 st, 0.25x..4x varispeed motor speed, 1 V/oct CV)
         uint8_t mode = TAPE;   // shade: 0 = TAPE, 1 = PING_PONG
         float beat_s = 0.5f;   // Kastle clock beat duration (s)
     };
@@ -109,10 +133,11 @@ public:
         Controls def;
         SetControls(def);
         ApplyPending();
-        // Snap initial delay times to target so startup doesn't sweep from 0
+        // Snap initial delay times and speed to target so startup doesn't sweep
         td_back_q8_ = p_.td_target_q8;
         pp_back_l_q8_ = p_.pp_target_l_q8;
         pp_back_r_q8_ = p_.pp_target_r_q8;
+        cur_speed_q16_ = p_.speed_q16;
     }
 
     /// Audio thread: incremental buffer clear (~35 ms of silence, zero IRQ stall).
@@ -123,8 +148,16 @@ public:
     }
     bool Clearing() const { return clear_pos_ < kBufBytes; }
 
-    /// Audio thread: TRIG IN gate high = infinite repeat (lossless 100% feedback, input muted).
-    void SetFreeze(bool frozen) { frozen_ = frozen; }
+    /// Audio thread: TRIG IN gate high = infinite repeat (lossless buffer, playable at SPEED).
+    void SetFreeze(bool frozen)
+    {
+        if (frozen && !frozen_)
+        {
+            frz_pos_q16_ = 0;
+            frz_base_ = wp_;
+        }
+        frozen_ = frozen;
+    }
     bool Frozen() const { return frozen_; }
 
     /// UI thread: computes integer params from 0..1 controls. Returns false if audio hasn't consumed previous update.
@@ -144,9 +177,12 @@ public:
         const float tone = clamp_f(c.tone, 0.0f, 1.0f);
         const float width = clamp_f(c.width, 0.0f, 1.0f);
         const float drv = clamp_f(c.drive, 0.0f, 1.0f);
+        const float pitch_st = clamp_f(c.pitch_st, -24.0f, 24.0f);
         const float beat_s = c.beat_s > 0.02f ? c.beat_s : 0.5f;
 
         np.width_q15 = static_cast<int32_t>(width * 32767.0f + 0.5f);
+        const float speed = (pitch_st > -0.02f && pitch_st < 0.02f) ? 1.0f : std::exp2(pitch_st * (1.0f / 12.0f));
+        np.speed_q16 = clamp_i(static_cast<int32_t>(speed * 65536.0f + 0.5f), 16384, 262144);
 
         // ---- Tape Delay parameters (Crescent fx_td_prep: independent WEAR and DRIVE) ----
         {
@@ -287,6 +323,7 @@ private:
     {
         Mode mode = TAPE;
         int32_t width_q15 = 22937;
+        int32_t speed_q16 = 65536;
         // Tape Delay
         int32_t td_target_q8 = 11025 * 256;
         int32_t td_fb_q12 = 1600;
@@ -327,13 +364,18 @@ private:
         env_act_q15_ = 0;
         pp_lp_l_ = pp_lp_r_ = 0;
         pp_hp_l_ = pp_hp_r_ = 0;
+        prev_rec_l_ = prev_rec_r_ = 0;
     }
 
     void ResetState()
     {
         wp_ = 0;
+        wp_frac_ = 0;
+        frz_base_ = 0;
+        frz_pos_q16_ = 0;
         clear_pos_ = kBufBytes;
         frozen_ = false;
+        cur_speed_q16_ = 65536;
         td_back_q8_ = 11025 * 256;
         pp_back_l_q8_ = 11025 * 256;
         pp_back_r_q8_ = 11025 * 256;
@@ -341,6 +383,35 @@ private:
         flut_ph_ = 0;
         rng_ = 0x5EED1234u;
         ResetFilters();
+    }
+
+    // Advance fractional tape write head by `speed_q16` and write linearly interpolated cells (0..4 cells/sample).
+    static inline void WriteVarispeed(int16_t *buf, uint32_t mask, uint32_t &wp, uint32_t &wp_frac,
+                                      int32_t &prev_rec, int32_t rec, int32_t speed_q16)
+    {
+        static constexpr int32_t kInvAdv[5] = {0, 32768, 16384, 10923, 8192};
+        const uint32_t next_frac = wp_frac + static_cast<uint32_t>(speed_q16);
+        const uint32_t adv = next_frac >> 16;
+        wp_frac = next_frac & 0xFFFFu;
+        if (adv == 1u)
+        {
+            buf[wp] = static_cast<int16_t>(rec);
+            wp = (wp + 1u) & mask;
+            prev_rec = rec;
+        }
+        else if (adv > 1u)
+        {
+            const uint32_t n_adv = adv <= 4u ? adv : 4u;
+            const int32_t inv = kInvAdv[n_adv];
+            const int32_t dr = rec - prev_rec;
+            for (uint32_t k = 1u; k <= n_adv; ++k)
+            {
+                const int32_t v = prev_rec + (((dr * static_cast<int32_t>(k)) * inv) >> 15);
+                buf[wp] = static_cast<int16_t>(v);
+                wp = (wp + 1u) & mask;
+            }
+            prev_rec = rec;
+        }
     }
 
     inline uint32_t NextRng()
@@ -380,11 +451,13 @@ private:
         using delay_detail::clamp_i;
         using delay_detail::fast_sin_q16;
         using delay_detail::mul15;
-        using delay_detail::read_lin_q8;
+        using delay_detail::read_abs_q16;
+        using delay_detail::read_tape_q8;
         using delay_detail::slew_q8;
+        using delay_detail::slew_speed_q16;
         using delay_detail::tape_sat_q15;
 
-        const int32_t max_back_q8 = static_cast<int32_t>(kMonoCap - 8u) * 256;
+        const int32_t max_back_q8 = static_cast<int32_t>(kMonoCap - 16u) * 256;
         const int32_t min_back_q8 = 32 * 256;
         const bool wear_on = p_.wear_q15 > 160;
         const bool frozen = frozen_;
@@ -393,8 +466,11 @@ private:
         {
             const int32_t in_m = (static_cast<int32_t>(il[i]) + static_cast<int32_t>(ir[i])) >> 1;
             td_back_q8_ = slew_q8(td_back_q8_, p_.td_target_q8);
-            wow_ph_ += p_.wow_inc;
-            flut_ph_ += p_.flut_inc;
+            cur_speed_q16_ = slew_speed_q16(cur_speed_q16_, p_.speed_q16);
+            // Wow & flutter scale with capstan motor speed
+            const uint32_t spd_q10 = static_cast<uint32_t>(cur_speed_q16_ >> 6);
+            wow_ph_ += (p_.wow_inc >> 10) * spd_q10;
+            flut_ph_ += (p_.flut_inc >> 10) * spd_q10;
 
             int32_t mod_q8 = 0;
             int32_t hiss = 0;
@@ -432,22 +508,30 @@ private:
             int32_t tl, tr;
             if (frozen)
             {
-                // Lossless integer-sample infinite repeat
-                const uint32_t back_i = static_cast<uint32_t>(clamp_i(td_back_q8_ >> 8, 32, static_cast<int32_t>(kMonoCap - 8u)));
-                const uint32_t back_r_i = static_cast<uint32_t>(clamp_i(static_cast<int32_t>(back_i - (back_i >> 5)), 32, static_cast<int32_t>(kMonoCap - 8u)));
-                tl = buf_[(wp_ - back_i) & kMonoMask];
-                tr = buf_[(wp_ - back_r_i) & kMonoMask];
-                buf_[wp_] = static_cast<int16_t>(tl);
-                wp_ = (wp_ + 1u) & kMonoMask;
+                // Lossless varispeed loop over the frozen tape slice (1 V/oct playable via SPEED)
+                const uint32_t back_i = static_cast<uint32_t>(clamp_i(td_back_q8_ >> 8, 32, 65000));
+                const uint32_t len_q16 = back_i << 16;
+                const uint32_t start_i = (frz_base_ - back_i) & kMonoMask;
+                while (frz_pos_q16_ >= len_q16)
+                    frz_pos_q16_ -= len_q16;
+                const uint32_t r_ofs_q16 = (back_i >> 5) << 16;
+                const uint32_t pos_r_q16 = frz_pos_q16_ >= r_ofs_q16
+                                               ? (frz_pos_q16_ - r_ofs_q16)
+                                               : (frz_pos_q16_ + len_q16 - r_ofs_q16);
+                tl = read_abs_q16(buf_, kMonoMask, start_i, frz_pos_q16_);
+                tr = read_abs_q16(buf_, kMonoMask, start_i, pos_r_q16);
+                frz_pos_q16_ += static_cast<uint32_t>(cur_speed_q16_);
+                if (frz_pos_q16_ >= len_q16)
+                    frz_pos_q16_ -= len_q16;
             }
             else
             {
                 const int32_t back_l = clamp_i(td_back_q8_ + mod_q8, min_back_q8, max_back_q8);
-                // R tap is ~3.8% shorter (td_back * 0.962 = td_back - td_back * 5/128) with opposing mod
-                const int32_t r_ofs = (td_back_q8_ >> 5) + (td_back_q8_ >> 7); // ~3.9%
-                const int32_t back_r = clamp_i(td_back_q8_ - r_ofs - ((mod_q8 * 21299) >> 15), min_back_q8, max_back_q8);
-                tl = read_lin_q8(buf_, kMonoMask, wp_, back_l);
-                tr = read_lin_q8(buf_, kMonoMask, wp_, back_r);
+                // R tap is ~3.9% shorter with opposing mod
+                const int32_t r_ofs = (td_back_q8_ >> 5) + (td_back_q8_ >> 7);
+                const int32_t back_r = clamp_i(td_back_q8_ - r_ofs - mul15(mod_q8, 21299), min_back_q8, max_back_q8);
+                tl = read_tape_q8(buf_, kMonoMask, wp_, wp_frac_, back_l);
+                tr = read_tape_q8(buf_, kMonoMask, wp_, wp_frac_, back_r);
             }
 
             const int32_t tl_d = (tl * td_drop_env_q15_) >> 15;
@@ -470,8 +554,8 @@ private:
                 const int32_t fb_in = td_lp1_l_ - ((td_hp_l_ * 18022) >> 15); // 0.55 * td_hp_l_
                 const int32_t fb_sig = TapeCrunch(fb_in);
                 const int32_t rec_in = ((in_m * p_.td_in_drv_q10) >> 10) + ((fb_sig * p_.td_fb_q12) >> 12) + hiss + crackle;
-                buf_[wp_] = static_cast<int16_t>(tape_sat_q15(rec_in));
-                wp_ = (wp_ + 1u) & kMonoMask;
+                const int32_t rec = tape_sat_q15(rec_in);
+                WriteVarispeed(buf_, kMonoMask, wp_, wp_frac_, prev_rec_l_, rec, cur_speed_q16_);
             }
 
             const int32_t wl_raw = ((wl_f * p_.td_out_g_q12) >> 12) + ((hiss * 23593) >> 15) + ((crackle * 18022) >> 15);
@@ -502,8 +586,10 @@ private:
     void ProcessPingPong(const int16_t *il, const int16_t *ir, int16_t *ol, int16_t *orr, size_t n)
     {
         using delay_detail::clamp_i;
-        using delay_detail::read_lin_q8;
+        using delay_detail::read_abs_q16;
+        using delay_detail::read_tape_q8;
         using delay_detail::slew_q8;
+        using delay_detail::slew_speed_q16;
         using delay_detail::soft_clip_q15;
 
         int16_t *const bl = buf_;
@@ -515,23 +601,30 @@ private:
             const int32_t in_m = (static_cast<int32_t>(il[i]) + static_cast<int32_t>(ir[i])) >> 1;
             pp_back_l_q8_ = slew_q8(pp_back_l_q8_, p_.pp_target_l_q8);
             pp_back_r_q8_ = slew_q8(pp_back_r_q8_, p_.pp_target_r_q8);
+            cur_speed_q16_ = slew_speed_q16(cur_speed_q16_, p_.speed_q16);
 
             const uint32_t wp = wp_ & kStereoMask;
             int32_t dl, dr;
             if (frozen)
             {
-                const uint32_t bl_i = static_cast<uint32_t>(clamp_i(pp_back_l_q8_ >> 8, 32, static_cast<int32_t>(kStereoCap - 8u)));
-                const uint32_t br_i = static_cast<uint32_t>(clamp_i(pp_back_r_q8_ >> 8, 32, static_cast<int32_t>(kStereoCap - 8u)));
-                dl = bl[(wp - bl_i) & kStereoMask];
-                dr = br[(wp - br_i) & kStereoMask];
-                // Lossless cross-feedback: L <-> R at 100%, input muted
-                bl[wp] = static_cast<int16_t>(dr);
-                br[wp] = static_cast<int16_t>(dl);
+                const uint32_t bl_i = static_cast<uint32_t>(clamp_i(pp_back_l_q8_ >> 8, 32, static_cast<int32_t>(kStereoCap - 16u)));
+                const uint32_t br_i = static_cast<uint32_t>(clamp_i(pp_back_r_q8_ >> 8, 32, static_cast<int32_t>(kStereoCap - 16u)));
+                const uint32_t len_i = bl_i > br_i ? bl_i : br_i;
+                const uint32_t len_q16 = len_i << 16;
+                while (frz_pos_q16_ >= len_q16)
+                    frz_pos_q16_ -= len_q16;
+                const uint32_t start_l = (frz_base_ - bl_i) & kStereoMask;
+                const uint32_t start_r = (frz_base_ - br_i) & kStereoMask;
+                dl = read_abs_q16(bl, kStereoMask, start_l, frz_pos_q16_);
+                dr = read_abs_q16(br, kStereoMask, start_r, frz_pos_q16_);
+                frz_pos_q16_ += static_cast<uint32_t>(cur_speed_q16_);
+                if (frz_pos_q16_ >= len_q16)
+                    frz_pos_q16_ -= len_q16;
             }
             else
             {
-                dl = read_lin_q8(bl, kStereoMask, wp, pp_back_l_q8_);
-                dr = read_lin_q8(br, kStereoMask, wp, pp_back_r_q8_);
+                dl = read_tape_q8(bl, kStereoMask, wp, wp_frac_, pp_back_l_q8_);
+                dr = read_tape_q8(br, kStereoMask, wp, wp_frac_, pp_back_r_q8_);
             }
 
             // 1-pole LP tone filter on each line
@@ -546,13 +639,16 @@ private:
                 const int32_t fl = pp_lp_l_ - pp_hp_l_;
                 const int32_t fr = pp_lp_r_ - pp_hp_r_;
 
-                const int32_t wl = ((in_m * p_.pp_in_l_q15) >> 15) + ((fr * p_.pp_fb_q15) >> 15);
-                const int32_t wr = ((in_m * p_.pp_in_r_q15) >> 15) + ((fl * p_.pp_fb_q15) >> 15);
-                bl[wp] = static_cast<int16_t>(soft_clip_q15(wl));
-                br[wp] = static_cast<int16_t>(soft_clip_q15(wr));
+                const int32_t wl = soft_clip_q15(((in_m * p_.pp_in_l_q15) >> 15) + ((fr * p_.pp_fb_q15) >> 15));
+                const int32_t wr = soft_clip_q15(((in_m * p_.pp_in_r_q15) >> 15) + ((fl * p_.pp_fb_q15) >> 15));
+                uint32_t wp_l = wp, wf_l = wp_frac_;
+                uint32_t wp_r = wp, wf_r = wp_frac_;
+                WriteVarispeed(bl, kStereoMask, wp_l, wf_l, prev_rec_l_, wl, cur_speed_q16_);
+                WriteVarispeed(br, kStereoMask, wp_r, wf_r, prev_rec_r_, wr, cur_speed_q16_);
+                wp_ = wp_l;
+                wp_frac_ = wf_l;
             }
 
-            wp_ = (wp + 1u) & kStereoMask;
             ol[i] = static_cast<int16_t>(clamp_i(pp_lp_l_, -32767, 32767));
             orr[i] = static_cast<int16_t>(clamp_i(pp_lp_r_, -32767, 32767));
         }
@@ -561,8 +657,13 @@ private:
     int16_t *buf_ = nullptr;
     float sr_ = 44100.0f;
     uint32_t wp_ = 0;
+    uint32_t wp_frac_ = 0;
+    uint32_t frz_base_ = 0;
+    uint32_t frz_pos_q16_ = 0;
     uint32_t clear_pos_ = kBufBytes;
     bool frozen_ = false;
+    int32_t cur_speed_q16_ = 65536;
+    int32_t prev_rec_l_ = 0, prev_rec_r_ = 0;
 
     int32_t td_back_q8_ = 11025 * 256;
     int32_t pp_back_l_q8_ = 11025 * 256;

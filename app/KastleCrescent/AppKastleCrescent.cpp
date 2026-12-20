@@ -399,6 +399,7 @@ void AppKastleCrescent::UiLoop()
         c.tone = pot01(x);             // POT_2: TONE
         c.width = pot01(y);            // POT_1: WIDTH
         c.drive = pot01(extra);        // MODE+POT_3: DRIVE (Tape preamp/bias saturation)
+        c.pitch_st = pitch_st;         // SHIFT+POT_4: SPEED (+-24 st varispeed motor speed + 1 V/oct CV)
         c.mode = shade_;               // 0 = TAPE (default), 1 = PING PONG
         c.beat_s = beat_s;
         delay_.SetControls(c);

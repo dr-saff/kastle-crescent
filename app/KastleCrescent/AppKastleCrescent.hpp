@@ -97,7 +97,7 @@ private:
         TIME_MOD,     // MODE P5: attenuverter for MODE -> TIME
         FEEDBACK_MOD, // MODE P6: attenuverter for RESET -> FEEDBACK
         REVERB,       // SHIFT P2
-        PITCH,        // SHIFT P4: PITCH / TUNE (+-24 st, noon detent): Beady, Cloudy, Ringy, Dryads, Tryads
+        PITCH,        // SHIFT P4: PITCH / TUNE / SPEED (+-24 st, noon detent): Beady, Cloudy, Ringy, Dryads, Tryads, Delay
         DRY_WET,      // SHIFT P6
         EXTRA_MOD,    // SHIFT+MODE P3: attenuverter for PARAM_1 (FEEDBACK) -> MODE+POT_3
         PITCH_MOD,    // SHIFT+MODE P4: attenuverter for PARAM_2 (LFO MOD) -> SHIFT+POT_4 (1 V/oct at full CW)
