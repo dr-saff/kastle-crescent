@@ -63,8 +63,9 @@ public:
         // Dryads (green) / Tryads (turquoise): one tint per body set (the hue is the hint, LED 2/3 flash the number)
         {"DRYADS", 1, {0x40FF40}}, // body pairs on Z (MODE + TIME), not shades
         {"TRYADS", 1, {0x00FFC0}}, // body triples on Z
-        // Bark (brown, shown as dim amber / red-orange): S-CURVE HARD FOLD TRI SHRED CRUSH DRYAD
-        {"BARK", 7, {0x883000, 0x843000, 0x802E00, 0x7C2E00, 0x782C00, 0x742C00, 0x702A00}},
+        // Bark (earthy browns/ambers/rusts): S-CURVE (tan), HARD (copper), FOLD (ochre), TRI (rust),
+        // SHRED (crimson-brown), CRUSH (bronze), DRYAD (olive-brown)
+        {"BARK", 7, {0xCC7018, 0xB84000, 0x906800, 0xA02808, 0x901010, 0x685010, 0x586808}},
     };
 
     void Init() override;
