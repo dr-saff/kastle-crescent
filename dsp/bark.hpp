@@ -137,7 +137,7 @@ public:
             case FOLD: drive = std::exp2(k0 * 5.2f); break;              // 1x .. 36.8x
             case TRI: drive = std::exp2(k0 * 5.5f); break;               // 1x .. 45.3x
             case SHRED: drive = std::exp2(k0 * 5.8f); break;             // 1x .. 55.7x
-            case DRYAD: drive = 1.0f + 5.0f * k0 + 18.0f * k0 * k0; break; // 1x .. 24x
+            case DRYAD: drive = std::exp2(k0 * 6.5f); break;             // 1x .. 90.5x
             case CRUSH: drive = 1.0f; break;
             default: drive = std::exp2(k0 * 6.0f); break;                // S-CURVE 1x .. 64x
         }
@@ -158,17 +158,17 @@ public:
         }
         else if (p.mode == DRYAD)
         {
-            // FEEDBACK = FOLD (Crescent's k2); bias grows with drive and fold
+            // AMOUNT = FOLD: asymmetric triode overdrive (Tanh) + sag + direct wavefolder blend
             p.bypass = k0 < 0.005f && k2 < 0.005f;
-            const float d_bias = 0.34f * k0 + 0.14f * k2;
-            const float fmix = clamp_f(0.18f * k0 * k0 + 0.72f * k2, 0.0f, 0.85f);
+            const float d_bias = 0.85f * k0 + 0.55f * k2;
+            const float fmix = clamp_f(0.25f * k0 * k0 + 0.85f * k2, 0.0f, 0.95f);
             p.bias[0] = (int32_t)(d_bias * 32768.0f);
             p.bias[1] = (int32_t)(d_bias * rsign * 32768.0f);
             for (int ch = 0; ch < 2; ++ch)
-                p.dc[ch] = SoftClip(p.bias[ch]);
-            const float norm = 1.0f - 0.28f * SoftClipF(d_bias);
-            p.w_tri = (int32_t)((1.0f - 0.52f * fmix) * norm * 32768.0f);
-            p.w_fld = (int32_t)(0.78f * fmix * norm * 32768.0f);
+                p.dc[ch] = Tanh(p.bias[ch]);
+            const float norm = 1.0f - 0.15f * std::tanh(d_bias);
+            p.w_tri = (int32_t)((1.0f - 0.55f * fmix) * norm * 32768.0f);
+            p.w_fld = (int32_t)(1.15f * fmix * norm * 32768.0f);
             p.has_fld = fmix > 0.005f;
         }
         else
@@ -289,24 +289,6 @@ private:
     };
     static constexpr int32_t kEnvAQ15 = 983;  // 0.03 per 48-sample block: ~35 ms
 
-    static float SoftClipF(float x)
-    {
-        const float ax = std::fabs(x);
-        if (ax < 2.5f)
-            return x * (1.0f - ax * (0.32f - 0.032f * ax));
-        return x > 0.0f ? 1.0f : -1.0f;
-    }
-    /// Crescent's fx_soft_clip: x (1 - |x| (0.32 - 0.032 |x|)), = +-1 from |x| = 2.5. q15 in/out.
-    static inline int32_t SoftClip(int32_t x)
-    {
-        const int32_t ax = x < 0 ? -x : x;
-        if (ax >= 81920)
-            return x < 0 ? -32767 : 32767;
-        const int32_t inner = 10486 - ((ax * 1049) >> 15);  // 0.32 - 0.032 |x|, q15
-        int32_t y = ax - ((ax * ((ax * inner) >> 15)) >> 15);
-        y = y > 32767 ? 32767 : y;
-        return x < 0 ? -y : y;
-    }
     inline int32_t Tanh(int32_t v) const
     {
         const int32_t av = v < 0 ? -v : v;
@@ -387,14 +369,14 @@ private:
                 sag_[ch] += mul15(ax * 256 - sag_[ch], ax * 256 > sag_[ch] ? 393 : 16);
                 const int32_t sag_c = clamp_i(sag_[ch] >> 8, 0, 39322);                   // <= 1.2
                 const int32_t dr = mul15(v, 32768 - ((sag_c * 9175) >> 15));             // 1 - 0.28 sag
-                const int32_t tri = SoftClip(dr + p.bias[ch]) - p.dc[ch];
+                const int32_t tri = Tanh(dr + p.bias[ch]) - p.dc[ch];
                 int32_t s = mul15(tri, p.w_tri);
                 if (p.has_fld)
                 {
-                    const int32_t fld = SoftClip(mul15(Fold(mul15(dr, 18022)), 47514));  // fold(dr .55) * 1.45
+                    const int32_t fld = Fold(dr);
                     s += mul15(fld, p.w_fld);
                 }
-                return SoftClip(s);
+                return Tanh(s);
             }
             default:
                 if (p.asym)
