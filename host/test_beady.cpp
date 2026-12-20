@@ -352,6 +352,34 @@ int main(int argc, char **)
             std::printf("  delay mode q%d Y %+.1f: max 2nd diff %d\n", q, rnd, worst);
         }
 
+    // 6c. granular mode: no clicks on grain onsets (all shapes), grain stealing, or buffer-boundary hits
+    {
+        struct Case { const char *name; float time, size, dens, shape, pitch; int limit; };
+        const Case cases[] = {
+            {"steal",   0.4f,  0.9f, 0.9f,  0.7f,  0.0f, 350},
+            {"head",    0.05f, 0.7f, 0.25f, 0.7f, 12.0f, 350},
+            {"tail",    0.8f,  0.1f, 0.25f, 0.7f,  0.0f, 400},
+            {"decay",   0.4f,  0.6f, 0.25f, 0.25f, 0.0f, 100},
+            {"square",  0.4f,  0.6f, 0.25f, 0.0f,  0.0f, 100},
+        };
+        for (const auto &tc : cases)
+        {
+            b.Init(g_mem, kSr);
+            kc::Beady::Controls c;
+            c.time = tc.time; c.size = tc.size; c.density = tc.dens; c.shape = tc.shape; c.pitch_st = tc.pitch;
+            Set(b, c);
+            std::vector<int16_t> rec;
+            Run(b, 88000, Sine, 1, &rec);
+            int worst = 0;
+            for (size_t i = 44000 * 2 + 4; i < rec.size(); i += 2)
+            {
+                const int d2 = std::abs(rec[i] - 2 * rec[i - 2] + rec[i - 4]);
+                worst = d2 > worst ? d2 : worst;
+            }
+            CHECK(worst < tc.limit, "granular %s: max 2nd diff %d (limit %d)", tc.name, worst, tc.limit);
+        }
+    }
+
     // 7. clock-seeded grains at noon density
     {
         kc::Beady::Controls c;

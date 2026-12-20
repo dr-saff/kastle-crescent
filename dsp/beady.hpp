@@ -154,6 +154,7 @@ public:
         for (auto &g : grains_)
             g.active = false;
         fb_l_ = fb_r_ = 0;
+        declick_l_ = declick_r_ = 0;
         dc_x_ = dc_y_ = 0;
         lp_fb_ = 0;
         lim_env_ = 32767;
@@ -438,25 +439,38 @@ public:
                     int32_t env = EnvStep(g);
                     if (!g.active)
                         continue;
-                    // distance behind the write head (Q12), wrap if the grain catches the head
+                    // distance behind the write head (Q12): if the grain hits the write head or buffer tail,
+                    // declick it out smoothly rather than teleporting across the buffer (which clicks)
                     int32_t back = (int32_t)((wp_q12 - g.rp) & ((mask << 12) | 0xFFF));
                     int32_t rb = back + wow_off_q12_;
-                    if (rb < (2 << 12))
+                    if (rb < (2 << 12) || rb > maxb_q12)
                     {
-                        g.rp -= (uint32_t)(maxb_q12 - (4 << 12));
-                        rb = (2 << 12);
-                    }
-                    else if (rb > maxb_q12)
-                    {
-                        g.rp += (uint32_t)(maxb_q12 - (4 << 12));
-                        rb = maxb_q12;
+                        declick_l_ += g.last_l;
+                        declick_r_ += g.last_r;
+                        g.last_l = g.last_r = 0;
+                        g.last_env = 0;
+                        g.active = false;
+                        continue;
                     }
                     int32_t smp = ReadQ12(wp_q12 - (uint32_t)rb, ulaw, mask);
                     smp = (smp * env) >> 15;
-                    gl += (smp * g.pan_l) >> 15;
-                    gr += (smp * g.pan_r) >> 15;
+                    const int32_t sl = (smp * g.pan_l) >> 15;
+                    const int32_t sr = (smp * g.pan_r) >> 15;
+                    g.last_l = sl;
+                    g.last_r = sr;
+                    g.last_env = env;
+                    gl += sl;
+                    gr += sr;
                     wsum += env;
                     g.rp += (uint32_t)g.inc;
+                }
+                if (declick_l_ | declick_r_)
+                {
+                    gl += declick_l_;
+                    gr += declick_r_;
+                    // ~2.9 ms exponential decay (x *= 127/128), rounds toward zero so it settles cleanly
+                    declick_l_ -= (declick_l_ >> 7) + (declick_l_ > 0 ? 1 : (declick_l_ < 0 ? -1 : 0));
+                    declick_r_ -= (declick_r_ >> 7) + (declick_r_ > 0 ? 1 : (declick_r_ < 0 ? -1 : 0));
                 }
                 if ((si & 7u) == 0u)
                 {
@@ -581,6 +595,7 @@ private:
         uint32_t env_ph = 0;      // Q16
         uint32_t env_inc[3] = {}; // Q16 per sample
         int32_t smooth = 0;       // q15
+        int32_t last_l = 0, last_r = 0, last_env = 0;
         int16_t pan_l = 0, pan_r = 0;
         uint8_t stage = 0;
         bool active = false;
@@ -664,7 +679,6 @@ private:
     {
         using namespace beady_detail;
         int pick = -1;
-        uint32_t oldest = 0;
         for (int i = 0; i < kGrains; ++i)
         {
             if (!grains_[i].active)
@@ -675,18 +689,22 @@ private:
         }
         if (pick < 0)
         {
-            // steal the grain furthest into its envelope
+            // steal the quietest grain (preferring ones already in release) and declick its tail
+            int32_t best_score = 0x7FFFFFFF;
             for (int i = 0; i < kGrains; ++i)
             {
-                uint32_t a = (uint32_t)grains_[i].stage * 65536u + grains_[i].env_ph;
-                if (a >= oldest)
+                int32_t sc = grains_[i].last_env + (grains_[i].stage < 2 ? 65536 : 0);
+                if (sc < best_score)
                 {
-                    oldest = a;
+                    best_score = sc;
                     pick = i;
                 }
             }
+            declick_l_ += grains_[pick].last_l;
+            declick_r_ += grains_[pick].last_r;
         }
         Grain &g = grains_[pick];
+        g.last_l = g.last_r = g.last_env = 0;
         const float rscale = RateScale(q_);
         const float maxb = (float)cap_ - 6.0f;
         bool rev = false;
@@ -744,7 +762,8 @@ private:
         float atk = sh;
         float rel = (1.0f - atk) * (1.0f - sus);
         float d_atk = dur * atk, d_sus = dur * sus, d_rel = dur * rel;
-        float min_atk = 22.0f * (1.0f + 3.0f * sus);
+        // >= 3 ms smoothstep attack prevents onset clicks on all shapes/qualities while staying punchy
+        float min_atk = 132.0f * (1.0f + 0.5f * sus);
         if (d_atk < min_atk)
             d_atk = min_atk;
         if (d_sus < 2.0f)
@@ -760,6 +779,13 @@ private:
         if (g.env_inc[1] == 0) g.env_inc[1] = 1;
         if (g.env_inc[2] == 0) g.env_inc[2] = 1;
         float sm = atk < 0.5f ? 2.0f * atk : 2.0f - 2.0f * atk;
+        // short attacks use smoothstep (zero slope at start and peak) so the corner never clicks
+        if (d_atk < 512.0f)
+        {
+            float floor_sm = 1.0f - (d_atk - 132.0f) / 380.0f;
+            if (floor_sm > 1.0f) floor_sm = 1.0f;
+            if (floor_sm > sm) sm = floor_sm;
+        }
         g.smooth = (int32_t)(sm * 32767.0f);
     }
 
@@ -909,6 +935,7 @@ private:
     uint32_t rng_ = 1;
     uint32_t ctl_cnt_ = 0;
     int32_t fb_l_ = 0, fb_r_ = 0, dc_x_ = 0, dc_y_ = 0, lp_fb_ = 0, lim_env_ = 32767, aa_in_ = 0;
+    int32_t declick_l_ = 0, declick_r_ = 0;
     int32_t aa_out_[2] = {0, 0}, tone_lp_[2] = {0, 0};
     int32_t gain_ = 32767, gain_tgt_ = 32767;
     int32_t next_spawn_ = 0;
