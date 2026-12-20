@@ -73,6 +73,7 @@ void AppKastleCrescent::Init()
         uint8_t s = 0;
         shades_[e] = (Kastle2::memory.Read8(kMemShade0 + e, &s) && s < kEffects[e].shades) ? s : 0;
     }
+    shades_[static_cast<size_t>(Effect::DELAY)] = kc::Delay::TAPE; // always start Delay on TAPE
     shade_ = shades_[static_cast<size_t>(effect_)];
 
     reverb_.Init(g_reverb, SAMPLE_RATE);
@@ -530,6 +531,8 @@ void AppKastleCrescent::StartEffect(Effect e)
 void AppKastleCrescent::NextEffect()
 {
     effect_ = static_cast<Effect>((static_cast<uint8_t>(effect_) + 1) % static_cast<uint8_t>(Effect::COUNT));
+    if (effect_ == Effect::DELAY)
+        shades_[static_cast<size_t>(Effect::DELAY)] = kc::Delay::TAPE;
     shade_ = shades_[static_cast<size_t>(effect_)];
     StartEffect(effect_);
     Kastle2::memory.QueueUpdate8(kMemEffect, static_cast<uint8_t>(effect_));

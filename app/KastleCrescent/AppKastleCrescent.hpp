@@ -68,8 +68,8 @@ public:
         // Bark (earthy browns/ambers/rusts): S-CURVE (tan), HARD (copper), FOLD (ochre), TRI (rust),
         // SHRED (crimson-brown), CRUSH (bronze), DRYAD (olive-brown)
         {"BARK", 7, {0xCC7018, 0xB84000, 0x906800, 0xA02808, 0x901010, 0x685010, 0x586808}},
-        // Delay (red): 0 = TAPE (default, pure red), 1 = PING PONG (crimson)
-        {"DELAY", 2, {0xFF0000, 0xCC0030}},
+        // Delay (red): 0 = TAPE (default, pure red), 1 = PING PONG (rose-red)
+        {"DELAY", 2, {0xFF0000, 0xFF0060}},
     };
 
     void Init() override;
