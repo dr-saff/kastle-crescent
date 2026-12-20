@@ -17,17 +17,18 @@ Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects f
 | Beady | orange | quality: COLD, SUNNY, TAPE, SCORCH |
 | Cloudy | white | GRANULAR, STRETCH, LOOP DLY, each in HI-FI / LO-FI (SPECTRAL deferred) |
 | Ringy | gold | MODAL |
-| Dryads | green | 15 body pairs |
-| Tryads | turquoise | 17 body triples |
+| Dryads | green | none (`BODY` continuous morph over 15 pairs on POT_1) |
+| Tryads | turquoise | none (`BODY` continuous morph over 17 triples on POT_1) |
 | Bark | brown | S-CURVE, HARD CLIP, FOLDBACK, TRI CLIP, SHRED, BITCRUSH, DRYAD |
 | Sap | purple | LATEX, WOUND, CONE, SLICE, BURL |
 | Delay | red | TAPE, PING PONG |
 
-Every effect has the same controls: TIME / FEEDBACK / AMOUNT (meaning depends on the effect) with three MOD attenuverters,
-plus two more effect parameters on SHIFT+FEEDBACK (X, tone family) and SHIFT+FEEDBACK MOD (Y, stereo family).
-SHIFT+MODE+FEEDBACK MOD = **global one-knob reverb**, SHIFT+MODE+FEEDBACK = **dry/wet**. MODE / MODE→SHIFT step
-shades forwards/backwards; holding SHIFT+MODE for 2 s changes the effect. LFO, rungler, tempo/rhythm, input/output gain
-and patch points work as in FX Wizard.
+Every effect puts its 5 core parameters on the NORMAL layer (`POT_1` = shape/stereo, `POT_2` = timbre/tone/texture,
+`POT_4` = AMOUNT, `POT_5` = TIME, `POT_6` = FEEDBACK/DRIVE) plus `MODE + POT_3` (`RANDOM` / `CYCLE`).
+`SHIFT + POT_2` = **global one-knob reverb**, `SHIFT + POT_4` = **PITCH / TUNE**, `SHIFT + POT_6` = **DRY/WET**.
+All 7 CV jacks are S&H-stepped on the Kastle clock with attenuverters on `MODE + POT_1/2/4/5/6` and `SHIFT + MODE + POT_3/4`.
+MODE / MODE→SHIFT step shades forwards/backwards; holding SHIFT+MODE for 2 s changes the effect (keep SHIFT held and
+press MODE to keep cycling). LFO, rungler, tempo/rhythm and input/output gain work as in FX Wizard.
 
 ## Docs
 - [docs/UI.md](docs/UI.md): control map, colours/shades, mappings for each effect, open questions.

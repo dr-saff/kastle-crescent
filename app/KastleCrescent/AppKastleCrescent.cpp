@@ -41,22 +41,25 @@ void AppKastleCrescent::Init()
         return FancyPot::Create({.pot = pot, .layer = layer, .initial_value = init, .midi_cc = midi,
                                  .deadzone = deadzone, .freeze = freeze});
     };
-    // docs/UI.md §2: every effect parameter on NORMAL; MODE + a parameter knob = its modulation amount (for the jack
-    // next to it); SHIFT keeps the stock Kastle gains / rhythm / tempo and carries the globals
-    pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::STEREO, true, true);
+    // docs/UI.md §2: every effect parameter on NORMAL; MODE + a parameter knob = its modulation amount;
+    // SHIFT keeps the stock Kastle gains / rhythm / tempo and carries REVERB / PITCH / DRY-WET;
+    // SHIFT + MODE + POT_3 / POT_4 = modulation amounts for MODE + POT_3 and SHIFT + POT_4.
+    pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::STEREO, false, true);
     pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_2, L::NORMAL, POT_HALF, cc::FILTER);
     pots_[static_cast<size_t>(Pot::AMOUNT)] = mk(HP::POT_4, L::NORMAL, POT_HALF, cc::AMOUNT);
     pots_[static_cast<size_t>(Pot::TIME)] = mk(HP::POT_5, L::NORMAL, POT_HALF, cc::TIME, false, true);
     pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF / 2, cc::FEEDBACK);
     pots_[static_cast<size_t>(Pot::Y_MOD)] = mk(HP::POT_1, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::X_MOD)] = mk(HP::POT_2, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
-    pots_[static_cast<size_t>(Pot::SIZE_BODY)] = mk(HP::POT_3, L::MODE, POT_MAX * 13 / 20, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::EXTRA)] = mk(HP::POT_3, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::MODE, POT_HALF, cc::AMOUNT_MOD, true);
     pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_5, L::MODE, POT_HALF, cc::TIME_MOD, true);
     pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_6, L::MODE, POT_HALF, cc::FEEDBACK_MOD, true);
     pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::SHIFT, POT_MIN, FancyPot::NO_MIDI);
     pots_[static_cast<size_t>(Pot::PITCH)] = mk(HP::POT_4, L::SHIFT, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::SHIFT, POT_HALF, FancyPot::NO_MIDI);
+    pots_[static_cast<size_t>(Pot::EXTRA_MOD)] = mk(HP::POT_3, L::SHIFT_MODE, POT_HALF, FancyPot::NO_MIDI, true);
+    pots_[static_cast<size_t>(Pot::PITCH_MOD)] = mk(HP::POT_4, L::SHIFT_MODE, POT_HALF, FancyPot::NO_MIDI, true);
     for (auto &pot : pots_)
         pot->Init(AUDIO_LOOP_RATE);
 
@@ -327,70 +330,77 @@ void AppKastleCrescent::UiLoop()
 
     shade_ = shades_[static_cast<size_t>(effect_)];  // (the MODE jack no longer offsets the shade)
 
-    // ---- Modulation: every knob takes the jack next to it (docs/UI.md §2) ----
-    //   TIME     <- MODE jack x TIME MOD          FEEDBACK <- RESET jack x FEEDBACK MOD
-    //   AMOUNT   <- AMOUNT jack x AMOUNT MOD      X        <- FEEDBACK (PARAM_1) jack x X MOD
-    //   Y        <- PITCH_1 + PITCH_2 (stepped S&H at the clock) x Y MOD; on Ringy (Y = TUNE) both are 1 V/oct
-    //   (the MOD amounts are MODE + the knob)
+    // ---- Modulation: all 7 CV jacks are S&H-stepped on the Kastle clock (docs/UI.md §2) ----
+    //   PITCH_1 (FREE)     -> POT_1 (Y)         x MODE + POT_1
+    //   PITCH_2 (STEP)     -> POT_2 (X)         x MODE + POT_2
+    //   PARAM_1 (FEEDBACK) -> MODE + POT_3      x SHIFT + MODE + POT_3
+    //   PARAM_2 (LFO MOD)  -> SHIFT + POT_4     x SHIFT + MODE + POT_4 (1 V/oct at full CW)
+    //   PARAM_3 (AMOUNT)   -> POT_4 (AMOUNT)    x MODE + POT_4
+    //   MODE               -> POT_5 (TIME)      x MODE + POT_5
+    //   RESET              -> POT_6 (FEEDBACK)  x MODE + POT_6
     if (time_sh_trigger_)
     {
         time_sh_trigger_ = false;
-        cv_step_ = Kastle2::hw.GetAnalogValue(CV_STEP);
+        cv_y_ = Kastle2::hw.GetAnalogValue(CV_Y);
+        cv_x_ = Kastle2::hw.GetAnalogValue(CV_X);
+        cv_extra_ = Kastle2::hw.GetAnalogValue(CV_EXTRA);
+        cv_pitch_ = Kastle2::hw.GetAnalogValue(CV_PITCH);
+        cv_amount_ = Kastle2::hw.GetAnalogValue(CV_AMOUNT);
+        cv_time_ = Kastle2::hw.GetAnalogValue(CV_TIME);
+        cv_fb_ = Kastle2::hw.GetAnalogValue(CV_FB);
     }
     clock_trigger_ = false;
 
     int32_t time = P(Pot::TIME)->GetValue();
-    time += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_TIME), P(Pot::TIME_MOD)->GetValue());
+    time += apply_pot_mod_attenuvert(cv_time_, P(Pot::TIME_MOD)->GetValue());
 
     int32_t feedback = P(Pot::FEEDBACK)->GetValue();
-    feedback += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_FB), P(Pot::FEEDBACK_MOD)->GetValue());
+    feedback += apply_pot_mod_attenuvert(cv_fb_, P(Pot::FEEDBACK_MOD)->GetValue());
 
     int32_t amount = P(Pot::AMOUNT)->GetValue();
-    amount += apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_AMOUNT),
+    amount += apply_pot_mod_attenuvert(cv_amount_,
                                        Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::AMOUNT_MOD)));
 
     const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X)) +
-                      apply_pot_mod_attenuvert(Kastle2::hw.GetAnalogValue(CV_X), P(Pot::X_MOD)->GetValue());
-    const int32_t cv_free = Kastle2::hw.GetAnalogValue(CV_FREE);
-    int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y));
-    if (effect_ != Effect::RINGY)  // Ringy: Y = TUNE, so the PITCH jacks go to its pitch at 1 V/oct instead
-        y += apply_pot_mod_attenuvert(cv_free + cv_step_, P(Pot::Y_MOD)->GetValue());
+                      apply_pot_mod_attenuvert(cv_x_, P(Pot::X_MOD)->GetValue());
+    const int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y)) +
+                      apply_pot_mod_attenuvert(cv_y_, P(Pot::Y_MOD)->GetValue());
+    const int32_t extra = P(Pot::EXTRA)->GetValue() +
+                          apply_pot_mod_attenuvert(cv_extra_, P(Pot::EXTRA_MOD)->GetValue());
+
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
     reverb_.SetAmount(pot01(P(Pot::REVERB)->GetValue())); // retried next loop if the audio thread hasn't consumed it
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
-    // MODE + AMOUNT: PITCH / TUNE, +-24 st with a noon detent (Ringy's TUNE law); MODE + TIME: SIZE / Z
-    const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::PITCH)->GetValue()));
-    const float mode_time = pot01(P(Pot::SIZE_BODY)->GetValue());  // SIZE (Beady) / BODY (Dryads, Tryads)
-    // PITCH_1: 1 V/oct around C3 (0 V / unpatched)
-    // Ringy: PITCH_1 + PITCH_2 (S&H) at 1 V/oct around C3; Dryads / Tryads: C3 + TUNE (MODE + AMOUNT) only
-    const float note =
-        effect_ == Effect::RINGY ? 48.0f + 12.0f * static_cast<float>(cv_free + cv_step_) / static_cast<float>(ADC_1V)
-                                 : 48.0f;
+    // SHIFT + POT_4: PITCH / TUNE (+-24 st with noon detent) + PARAM_2 CV (1 V/oct at full CW on SHIFT+MODE+POT_4)
+    const float pitch_cv_st = 12.0f *
+                              static_cast<float>(apply_pot_mod_attenuvert(cv_pitch_, P(Pot::PITCH_MOD)->GetValue())) /
+                              static_cast<float>(ADC_1V);
+    const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::PITCH)->GetValue())) + pitch_cv_st;
+    const float note = 48.0f + pitch_st;  // C3 + TUNE + CV
+
     if (effect_ == Effect::BARK)
     {
         kc::Bark::Controls c;
-        c.rate = pot01(time);       // RATE (sample-rate reducer, off at CCW)
-        c.bias = pot01(feedback);   // BIAS (FOLD on DRYAD)
-        c.drive = pot01(amount);    // DRIVE (BITS on BITCRUSH)
-        c.tone = pot01(x);          // TONE (LP <- flat -> HP)
-        c.spread = pot01(y);        // SPREAD (L/R bias opposition)
+        c.rate = pot01(time);       // POT_5: RATE (sample-rate reducer, off <= noon)
+        c.drive = pot01(feedback);  // POT_6: DRIVE (BITS on BITCRUSH)
+        c.bias = pot01(amount);     // POT_4: BIAS (FOLD on DRYAD)
+        c.tone = pot01(x);          // POT_2: TONE (LP <- flat -> HP)
+        c.spread = pot01(y);        // POT_1: SPREAD (L/R bias opposition)
         c.mode = shade_;
         bark_.SetControls(c);
     }
     else if (effect_ == Effect::DRYADS || effect_ == Effect::TRYADS)
     {
-        // BODY (Z = MODE + TIME): continuous morph across the body sets (Crescent's MORPH)
-        const float body = mode_time;
-        kc::Dryads::Controls c; // same layout for both
-        c.ratio = pot01(time);      // RATIO
-        c.drive = pot01(feedback);  // DRIVE
-        c.couple = pot01(amount);   // COUPLE
-        c.filter = pot01(x);        // FILTER (loop tilt)
-        c.cycle = pot01(y);         // CYCLE
-        c.morph = body;             // body materials (Z), continuous
-        c.note = note + pitch_st;   // Body A pitch: C3 + TUNE (MODE + AMOUNT)
+        kc::Dryads::Controls c;     // same layout for both
+        c.ratio = pot01(time);      // POT_5: RATIO
+        c.drive = pot01(feedback);  // POT_6: DRIVE
+        c.couple = pot01(amount);   // POT_4: COUPLE
+        c.filter = pot01(x);        // POT_2: FILTER (loop tilt)
+        c.morph = pot01(y);         // POT_1: BODY (continuous morph across 15 / 17 body sets)
+        c.cycle = pot01(extra);     // MODE+POT_3: CYCLE
+        c.note = note;              // SHIFT+POT_4: Body A pitch (C3 + TUNE + CV)
         c.hold = freeze_gate_;      // TRIG gate high: sustain the cycle
         if (effect_ == Effect::DRYADS)
             dryads_->SetControls(c);
@@ -405,39 +415,40 @@ void AppKastleCrescent::UiLoop()
     else if (effect_ == Effect::RINGY)
     {
         kc::Ringy::Controls c;
-        c.damping = pot01(time);      // DAMPING
-        c.position = pot01(feedback); // POSITION (on a CV-modulatable knob)
-        c.structure = pot01(amount);  // STRUCTURE
-        c.brightness = pot01(x);      // BRIGHTNESS (X = tone / colour)
-        c.tune = pot01(y);            // TUNE (+-24 st, noon detent)
-        c.note = note;                // PITCH_1 + PITCH_2, 1 V/oct
+        c.position = pot01(time);     // POT_5: POSITION
+        c.damping = pot01(feedback);  // POT_6: DAMPING
+        c.structure = pot01(amount);  // POT_4: STRUCTURE
+        c.brightness = pot01(x);      // POT_2: BRIGHTNESS
+        c.width = pot01(y);           // POT_1: WIDTH (0 = mono, 1 = odd/even stereo)
+        c.tune = 0.5f;                // tuning is in c.note (SHIFT+POT_4 + CV)
+        c.note = note;
         ringy_.SetControls(c);
     }
     else if (effect_ == Effect::CLOUDY)
     {
         kc::Cloudy::Controls c;
-        c.time = pot01(time);         // POSITION / delay TIME
-        c.feedback = pot01(feedback); // DENSITY (GRANULAR) / FEEDBACK
-        c.size = pot01(amount);       // SIZE
-        c.texture = pot01(x);         // TEXTURE
-        c.stereo = pot01(y);          // STEREO spread
+        c.time = pot01(time);         // POT_5: POSITION / delay TIME
+        c.feedback = pot01(feedback); // POT_6: DENSITY (GRANULAR) / FEEDBACK
+        c.size = pot01(amount);       // POT_4: SIZE
+        c.texture = pot01(x);         // POT_2: TEXTURE
+        c.stereo = pot01(y);          // POT_1: STEREO spread
         c.shade = shade_;
         c.beat_s = beat_s;
-        c.pitch_st = pitch_st;        // PITCH (MODE + AMOUNT): GRANULAR, STRETCH
+        c.pitch_st = pitch_st;        // SHIFT+POT_4: PITCH (GRANULAR, STRETCH)
         cloudy_.SetControls(c);
     }
     else
     {
         kc::Beady::Controls c;
-        c.time = pot01(time);
-        c.feedback = pot01(feedback);
-        c.density = pot01(amount);
-        c.shape = pot01(x);
-        c.random = pot01(y) * 2.0f - 1.0f;
+        c.time = pot01(time);                      // POT_5: TIME (top 15% = delay mode)
+        c.feedback = pot01(feedback);              // POT_6: FEEDBACK
+        c.size = pot01(amount);                    // POT_4: SIZE (< 1/3 = reverse grains)
+        c.density = pot01(x);                      // POT_2: DENSITY
+        c.shape = pot01(y);                        // POT_1: SHAPE
+        c.random = pot01(extra) * 2.0f - 1.0f;     // MODE+POT_3: RANDOM (bipolar, noon = off)
         c.quality = shade_;
         c.beat_s = beat_s;
-        c.size = mode_time;           // SIZE (MODE + TIME), independent of TIME; < 1/3 = reverse grains
-        c.pitch_st = pitch_st;        // PITCH (MODE + AMOUNT), grains only (not delay mode)
+        c.pitch_st = pitch_st;                     // SHIFT+POT_4: PITCH (grains only)
         beady_.SetControls(c);
     }
 

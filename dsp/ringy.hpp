@@ -128,8 +128,9 @@ public:
         float brightness = 0.5f;
         float structure = 0.25f;
         float position = 0.5f;
-        float tune = 0.5f;   // Y knob 0..1, noon = unison
-        float note = 48.0f;  // MIDI note from PITCH_1 (C3 unpatched)
+        float tune = 0.5f;   // 0..1, noon = unison
+        float note = 48.0f;  // MIDI note (C3 = 48)
+        float width = 1.0f;  // Y knob 0..1: 0 = mono (odd+even)/2, 1 = full odd->L / even->R split
     };
 
     void Init(float sample_rate)
@@ -197,6 +198,7 @@ public:
         p.exc_lp_c = (int32_t)(lp_c * 32767.0f);
         // pulse scaled to the FX input path (x 3.8 / 1.4 output gain ratio of Crescent's voice vs FX), x0.125 x4 units
         p.strum_amp = (int32_t)clamp_f(pulse * 2.7f * 0.125f * 4.0f * 32768.0f, 0.0f, 400000.0f);
+        p.width_q15 = (int32_t)(clamp_f(c.width, 0.0f, 1.0f) * 32767.0f);
 
         pending_ = p;
         std::atomic_signal_fence(std::memory_order_release);
@@ -271,9 +273,12 @@ public:
                 odd += Step(m[0], exc);
                 even += Step(m[1], exc);
             }
+            // width (0..32767): 0 = mono (odd + even)/2 on both sides, 32767 = full odd -> L, even -> R
+            const int32_t mid = (odd + even) >> 1;
+            const int32_t side = (clamp_i((odd - even) >> 1, -40000, 40000) * p_.width_q15) >> 15;
             // x1.4 then soft limit (Crescent FX path)
-            out_l[si] = (int16_t)soft_limit_q15((clamp_i(odd, -40000, 40000) * 22938) >> 14);
-            out_r[si] = (int16_t)soft_limit_q15((clamp_i(even, -40000, 40000) * 22938) >> 14);
+            out_l[si] = (int16_t)soft_limit_q15((clamp_i(mid + side, -40000, 40000) * 22938) >> 14);
+            out_r[si] = (int16_t)soft_limit_q15((clamp_i(mid - side, -40000, 40000) * 22938) >> 14);
         }
     }
 
@@ -295,7 +300,7 @@ private:
         float note = 48.0f;
         ringy_detail::Coef f[kModes], d[kModes];
         int16_t amp[kModes] = {};
-        int32_t exc_lp_c = 16384, strum_amp = 0;
+        int32_t exc_lp_c = 16384, strum_amp = 0, width_q15 = 32767;
     };
 
     struct Mode

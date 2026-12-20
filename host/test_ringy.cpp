@@ -270,6 +270,31 @@ int main()
         }
     }
 
+    // 8. stereo width blend: 0 = mono (L == R), 1 = odd/even stereo split (L != R)
+    {
+        auto measure_lr_diff = [&](float w) {
+            r.Damp();
+            kc::Ringy::Controls c;
+            c.width = w;
+            Set(r, c);
+            r.Strum();
+            int16_t z[kBlock] = {}, ol[kBlock], orr[kBlock];
+            int64_t diff = 0;
+            for (int blk = 0; blk < 128; ++blk)
+            {
+                r.ApplyPending();
+                r.Process(z, z, ol, orr, kBlock);
+                for (size_t i = 0; i < kBlock; ++i)
+                    diff += std::abs((int)ol[i] - (int)orr[i]);
+            }
+            return diff;
+        };
+        const int64_t diff_mono = measure_lr_diff(0.0f);
+        const int64_t diff_stereo = measure_lr_diff(1.0f);
+        CHECK(diff_mono == 0, "width 0 should be mono, diff %lld", (long long)diff_mono);
+        CHECK(diff_stereo > 100000, "width 1 should be stereo, diff %lld", (long long)diff_stereo);
+    }
+
     std::printf(g_fail ? "ringy: %d FAILED\n" : "ringy: all tests passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -1,0 +1,12 @@
+--- a/code/src/common/core/Base.cpp
++++ b/code/src/common/core/Base.cpp
+@@ -947,7 +947,8 @@
+             midi_pots_[pot_type]->ReadValue();
+         }
+     }
+-    lfo_mod_.UpdateValues(pots_[Pot::LFO_MOD]->GetValue(), Kastle2::hw.GetAnalogValue(Hardware::AnalogInput::PARAM_2));
++    // Kastle Crescent: the PARAM_2 (LFO MOD) jack is a CV input (PITCH / TUNE), so it must not drive lfo_mod_
++    lfo_mod_.UpdateValues(pots_[Pot::LFO_MOD]->GetValue(), 0);
+ 
+     // Switch layers
+     LayersHandling();

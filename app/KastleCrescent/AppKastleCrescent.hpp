@@ -80,29 +80,33 @@ public:
 private:
     enum class Pot
     {
-        Y,            // NORMAL P1
-        X,            // NORMAL P2
+        Y,            // NORMAL P1: shape / stereo
+        X,            // NORMAL P2: timbre / tone / texture
         AMOUNT,       // NORMAL P4
         TIME,         // NORMAL P5
         FEEDBACK,     // NORMAL P6
-        Y_MOD,        // MODE P1: attenuverter for the PITCH jacks -> Y
-        X_MOD,        // MODE P2: attenuverter for the FEEDBACK jack -> X
-        SIZE_BODY,    // MODE P3: Beady SIZE; Dryads/Tryads BODY (continuous morph)
-        AMOUNT_MOD,   // MODE P4
-        TIME_MOD,     // MODE P5: attenuverter for the MODE jack -> TIME
-        FEEDBACK_MOD, // MODE P6: attenuverter for the RESET jack -> FEEDBACK
+        Y_MOD,        // MODE P1: attenuverter for PITCH_1 (FREE) -> Y
+        X_MOD,        // MODE P2: attenuverter for PITCH_2 (STEP) -> X
+        EXTRA,        // MODE P3: Beady RANDOM; Dryads/Tryads CYCLE
+        AMOUNT_MOD,   // MODE P4: attenuverter for PARAM_3 (AMOUNT) -> AMOUNT
+        TIME_MOD,     // MODE P5: attenuverter for MODE -> TIME
+        FEEDBACK_MOD, // MODE P6: attenuverter for RESET -> FEEDBACK
         REVERB,       // SHIFT P2
-        PITCH,        // SHIFT P4: PITCH (Beady, Cloudy) / TUNE (Dryads, Tryads), +-24 st, noon detent
+        PITCH,        // SHIFT P4: PITCH / TUNE (+-24 st, noon detent): Beady, Cloudy, Ringy, Dryads, Tryads
         DRY_WET,      // SHIFT P6
+        EXTRA_MOD,    // SHIFT+MODE P3: attenuverter for PARAM_1 (FEEDBACK) -> MODE+POT_3
+        PITCH_MOD,    // SHIFT+MODE P4: attenuverter for PARAM_2 (LFO MOD) -> SHIFT+POT_4 (1 V/oct at full CW)
         COUNT
     };
 
-    static constexpr Hardware::AnalogInput CV_FREE = Hardware::AnalogInput::PITCH_1;
-    static constexpr Hardware::AnalogInput CV_STEP = Hardware::AnalogInput::PITCH_2;
-    static constexpr Hardware::AnalogInput CV_AMOUNT = Hardware::AnalogInput::PARAM_3;  // -> AMOUNT
-    static constexpr Hardware::AnalogInput CV_X = Hardware::AnalogInput::PARAM_1;       // FEEDBACK jack -> X (POT_2)
-    static constexpr Hardware::AnalogInput CV_TIME = Hardware::AnalogInput::MODE;       // MODE jack -> TIME (POT_5)
-    static constexpr Hardware::AnalogInput CV_FB = Hardware::AnalogInput::RESET;        // RESET jack -> FEEDBACK
+    // All 7 CV jacks are S&H-stepped on the Kastle clock (~5 ms after each tick)
+    static constexpr Hardware::AnalogInput CV_Y = Hardware::AnalogInput::PITCH_1;      // mid-left top (FREE) -> Y
+    static constexpr Hardware::AnalogInput CV_X = Hardware::AnalogInput::PITCH_2;      // mid-left bottom (STEP) -> X
+    static constexpr Hardware::AnalogInput CV_EXTRA = Hardware::AnalogInput::PARAM_1;  // bottom-left top (FEEDBACK) -> MODE+P3
+    static constexpr Hardware::AnalogInput CV_PITCH = Hardware::AnalogInput::PARAM_2;  // bottom-left bottom (LFO MOD) -> SHIFT+P4
+    static constexpr Hardware::AnalogInput CV_AMOUNT = Hardware::AnalogInput::PARAM_3; // right top (AMOUNT) -> AMOUNT
+    static constexpr Hardware::AnalogInput CV_TIME = Hardware::AnalogInput::MODE;      // right mid (MODE) -> TIME
+    static constexpr Hardware::AnalogInput CV_FB = Hardware::AnalogInput::RESET;       // right bottom (RESET) -> FEEDBACK
 
     // EEPROM layout (app space)
     static constexpr uint16_t kMemEffect = Memory::ADDR_APP_SPACE + 0;
@@ -169,8 +173,9 @@ private:
     // UI state
     Effect effect_ = Effect::BEADY;
     std::array<uint8_t, static_cast<size_t>(Effect::COUNT)> shades_{};
-    uint8_t shade_ = 0;       ///< effective shade (selected + MODE CV offset)
-    int32_t cv_step_ = 0;
+    uint8_t shade_ = 0;       ///< effective shade
+    // Stepped (S&H on clock) CV values for all 7 patchbay CV jacks
+    int32_t cv_y_ = 0, cv_x_ = 0, cv_extra_ = 0, cv_pitch_ = 0, cv_amount_ = 0, cv_time_ = 0, cv_fb_ = 0;
     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
     bool tap_armed_ = false;
     uint32_t tap_t0_ = 0;
