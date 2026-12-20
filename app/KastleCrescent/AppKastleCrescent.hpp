@@ -92,7 +92,7 @@ private:
         FEEDBACK,     // NORMAL P6
         Y_MOD,        // MODE P1: attenuverter for PITCH_1 (FREE) -> Y
         X_MOD,        // MODE P2: attenuverter for PITCH_2 (STEP) -> X
-        EXTRA,        // MODE P3: Beady RANDOM; Dryads/Tryads CYCLE
+        EXTRA,        // MODE P3: Beady RANDOM; Dryads/Tryads CYCLE; Tape Delay DRIVE
         AMOUNT_MOD,   // MODE P4: attenuverter for PARAM_3 (AMOUNT) -> AMOUNT
         TIME_MOD,     // MODE P5: attenuverter for MODE -> TIME
         FEEDBACK_MOD, // MODE P6: attenuverter for RESET -> FEEDBACK

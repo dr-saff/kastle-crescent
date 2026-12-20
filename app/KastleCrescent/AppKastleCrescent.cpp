@@ -397,6 +397,7 @@ void AppKastleCrescent::UiLoop()
         c.amount = pot01(amount);      // POT_4: WEAR (Tape) / SKEW (Ping Pong)
         c.tone = pot01(x);             // POT_2: TONE
         c.width = pot01(y);            // POT_1: WIDTH
+        c.drive = pot01(extra);        // MODE+POT_3: DRIVE (Tape preamp/bias saturation)
         c.mode = shade_;               // 0 = TAPE (default), 1 = PING PONG
         c.beat_s = beat_s;
         delay_.SetControls(c);

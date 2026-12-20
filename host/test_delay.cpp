@@ -313,6 +313,46 @@ int main()
         Run(d, sil, sil, ol, orr);
         double r_after = Rms(ol, 66150, 88200) + Rms(orr, 66150, 88200);
         CHECK(r_after < r_late * 0.02, "pingpong decays cleanly after unfreeze");
+        c.drive = 1.0f;
+        d.SetControls(c);
+        Run(d, sil, sil, ol, orr);
+    }
+
+    // 9b. Tape Delay: independent DRIVE saturates cleanly with WEAR=0
+    {
+        auto run_drive = [&](float drv) {
+            d.Init(g_pool, kSr);
+            kc::Delay::Controls c;
+            c.mode = kc::Delay::TAPE;
+            c.time = 0.5f;
+            c.feedback = 0.3f;
+            c.amount = 0.0f; // zero wear
+            c.drive = drv;
+            c.tone = 0.8f;
+            c.width = 0.0f;
+            d.SetControls(c);
+            std::vector<int16_t> z(12000, 0), ol, orr;
+            Run(d, z, z, ol, orr);
+            std::vector<int16_t> in(8000, 0);
+            for (size_t i = 0; i < 4000; ++i)
+                in[i] = (int16_t)(8000.0 * std::sin(2.0 * 3.14159265 * 220.0 * (double)i / kSr));
+            Run(d, in, in, ol, orr);
+            // Measure 3rd harmonic (660 Hz) relative to fundamental (220 Hz) on echo
+            double re1 = 0, im1 = 0, re3 = 0, im3 = 0;
+            const size_t st = 1500, len = 2400;
+            for (size_t i = 0; i < len; ++i)
+            {
+                double v = (double)ol[st + i];
+                re1 += v * std::cos(2.0 * 3.14159265 * 220.0 * (double)i / kSr);
+                im1 += v * std::sin(2.0 * 3.14159265 * 220.0 * (double)i / kSr);
+                re3 += v * std::cos(2.0 * 3.14159265 * 660.0 * (double)i / kSr);
+                im3 += v * std::sin(2.0 * 3.14159265 * 660.0 * (double)i / kSr);
+            }
+            return std::hypot(re3, im3) / (std::hypot(re1, im1) + 1e-6);
+        };
+        double clean_h3 = run_drive(0.0f);
+        double hot_h3 = run_drive(1.0f);
+        CHECK(hot_h3 > clean_h3 * 4.0 && hot_h3 > 0.15, "tape independent DRIVE adds saturation harmonics with WEAR=0");
     }
 
     // 10. Mode switch clears incrementally + random control sweep under ASan/UBSan
@@ -336,6 +376,7 @@ int main()
                 c.amount = rnd01();
                 c.tone = rnd01();
                 c.width = rnd01();
+                c.drive = rnd01();
                 c.mode = (uint8_t)(blk / 250 % 2);
                 c.beat_s = 0.15f + 0.8f * rnd01();
                 d.SetControls(c);

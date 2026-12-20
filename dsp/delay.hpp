@@ -4,8 +4,8 @@
 //
 // Shades (docs/UI.md):
 //   0 = TAPE (default): slewed pitch-warble delay (25 ms..1 s free or tempo-synced), 0..110% soft-saturating
-//       feedback, WEAR (wow/flutter, oxide grit, hiss, crackle, dropouts, HF erosion, preamp drive rises with it),
-//       2-pole LP + 1-pole HP TONE stack, WIDTH stereo spread.
+//       feedback, WEAR (wow/flutter, oxide grit, hiss, crackle, dropouts, HF erosion), independent DRIVE
+//       (MODE+POT_3: 0..+22 dB tape preamp/bias saturation), 2-pole LP + 1-pole HP TONE stack, WIDTH stereo spread.
 //   1 = PING PONG: dual cross-fed delay lines (10 ms..0.74 s free or tempo-synced), FEEDBACK, SKEW (bipolar L/R
 //       time offset, noon = symmetric), loop LP TONE, WIDTH (0 = symmetric dual mono, 1 = full L->R bounce).
 //
@@ -91,9 +91,10 @@ public:
     {
         float time = 0.5f;     // POT_5: hybrid sync (CCW) / free (CW)
         float feedback = 0.35f;// POT_6: 0..110% (Tape) / 0..100% (Ping Pong)
-        float amount = 0.5f;   // POT_4: WEAR (Tape, drive rises with it) / SKEW (Ping Pong, noon = symmetric)
+        float amount = 0.5f;   // POT_4: WEAR (Tape) / SKEW (Ping Pong, noon = symmetric)
         float tone = 0.5f;     // POT_2: loop / wet tone
         float width = 0.7f;    // POT_1: stereo width
+        float drive = 0.0f;    // MODE+POT_3: DRIVE (Tape preamp/bias saturation 0..+22 dB; unused on Ping Pong)
         uint8_t mode = TAPE;   // shade: 0 = TAPE, 1 = PING_PONG
         float beat_s = 0.5f;   // Kastle clock beat duration (s)
     };
@@ -142,11 +143,12 @@ public:
         const float amt = clamp_f(c.amount, 0.0f, 1.0f);
         const float tone = clamp_f(c.tone, 0.0f, 1.0f);
         const float width = clamp_f(c.width, 0.0f, 1.0f);
+        const float drv = clamp_f(c.drive, 0.0f, 1.0f);
         const float beat_s = c.beat_s > 0.02f ? c.beat_s : 0.5f;
 
         np.width_q15 = static_cast<int32_t>(width * 32767.0f + 0.5f);
 
-        // ---- Tape Delay parameters (Crescent fx_td_prep, with drive rising with WEAR) ----
+        // ---- Tape Delay parameters (Crescent fx_td_prep: independent WEAR and DRIVE) ----
         {
             const float max_td_s = 1.000f;
             const float td_s = Cloudy::HybridTime(time, beat_s, 0.025f, max_td_s);
@@ -154,7 +156,6 @@ public:
             np.td_target_q8 = clamp_i(static_cast<int32_t>(td_s * sr_ * 256.0f + 0.5f), 32 * 256, max_back);
 
             const float wear = amt;
-            const float drv = wear * 0.72f; // Kastle: drive rises with WEAR
             const float eff_tone = tone * (1.0f - 0.18f * wear);
             const float hp_tilt = tone > 0.50f ? (tone - 0.50f) * 2.0f : 0.0f;
 
