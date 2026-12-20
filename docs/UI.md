@@ -39,7 +39,7 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 
 ### Effect parameters at a glance (knobs as rows, instruments as columns)
 
-| Knob | Beady *(orange)* | Cloudy *(white)* | Ringy *(gold)* | Dryads / Tryads *(green / turquoise)* | Bark *(brown)* | Delay *(red, planned)* |
+| Knob | Beady *(orange)* | Cloudy *(white)* | Ringy *(gold)* | Dryads / Tryads *(green / turquoise)* | Bark *(brown)* | Delay *(red)* |
 |---|---|---|---|---|---|---|
 | **POT_5 (TIME)** | TIME *(top 15%: delay)* | POSITION / TIME *(Loop)* | POSITION | RATIO | RATE *(off ≤ noon)* | TIME |
 | **POT_6 (FEEDBACK)** | FEEDBACK | DENSITY *(Gran)* / FEEDBACK | DAMPING | DRIVE | DRIVE / BITS *(Crush)* | FEEDBACK |
@@ -79,6 +79,7 @@ travel. **S** = stepped. Percentages are of the knob travel.
 | **Dryads** | **N**: CCW → noon = −12 → +7 st, noon → CW = +7 → +24 st (Body B vs A) | **U** drive | **Zones**: 4 coupling regimes (knots at 25/50/75 %; antiphase near 75 %) | **N** (overlapping): LP opens to ~55 %, HP rises from ~45 % | **U** BODY morph across 15 body pairs | **Zones** (CYCLE): < 34 % pluck/sustain, 34–72 % vactrol sag cycles, > 72 % fast/chaotic |
 | **Tryads** | **Zones**: 11 voicings (interpolated) | **U** drive (per-edge profiles) | **Zones**: 6-knot 3-edge topology | **Zones**: 5-knot per-edge tilt | **U** BODY morph across 17 body triples | **Zones** (CYCLE): < 30 % / 30–72 % / > 72 % as Dryads |
 | **Bark** | **N**: CCW → noon = off (clean, oversampled); noon → CW = sample-rate reduction 44 kHz → ~1.2 kHz | **U** drive (BITS on BITCRUSH) | **U** bias (FOLD on DRYAD) | **B**: LP ← 45–55 % flat → HP | **U**: 0 = same bias both sides, CW = opposed L/R | — |
+| **Delay** | **N**: CCW = synced divisions (2 → 1/32 beat); CW = free (25 ms → 1 s Tape / 10 ms → 0.74 s Ping Pong) | **U** (0–110 % soft-sat Tape / 0–99 % Ping Pong) | **Tape:** **U** WEAR (drive rises with it). **Ping Pong:** **B** SKEW (noon = symmetric; CCW shortens L, CW shortens R) | **Tape:** **N** (LP → warm → airy HP). **Ping Pong:** **U** loop LP | **U** stereo width (0 = mono) | — |
 
 Globals: **PITCH / TUNE** (`SHIFT + POT_4`) = **B** (±24 st, noon detent with ±1 st fine zone; Beady grains only, Cloudy GRANULAR & STRETCH, Ringy, Dryads, Tryads). **REVERB** (`SHIFT + POT_2`) = **N** (lower half send, upper half decay + diffusion). **DRY/WET** (`SHIFT + POT_6`) = **U** crossfade. All 7 **MOD** knobs = **B** attenuverters (noon ±3 % = off).
 
@@ -235,9 +236,10 @@ Rule: TIME = the rate-like control, FEEDBACK = resonance/self-interaction, AMOUN
 ### Delay — red
 | Shade | TIME | FEEDBACK | AMOUNT | X | Y |
 |---|---|---|---|---|---|
-| TAPE | TIME | FEEDBACK (0–110 %) | WEAR (drive rises with it) | TONE | WIDTH |
-| PING PONG | TIME | FEEDBACK | SKEW (L/R time offset, new) **[D]** | TONE | WIDTH |
-TIME uses Crescent's mirrored hybrid law: tempo-synced divisions on the left of noon, free time on the right.
+| TAPE *(default)* | TIME | FEEDBACK (0–110 %) | WEAR (drive rises with it) | TONE | WIDTH |
+| PING PONG | TIME | FEEDBACK | SKEW (bipolar L/R time offset, noon = symmetric) **[D]** | TONE | WIDTH |
+- TIME uses Crescent's mirrored hybrid law: tempo-synced divisions on the left of noon, free time on the right.
+- **Implementation notes (`dsp/delay.hpp`):** pure 32-bit fixed-point in the shared 128 KB pool. TAPE uses the full 64 Ki-sample mono ring (up to 1 s) with slewed time, asymmetric magnetic saturation, wow/flutter, oxide grit, gated hiss/crackle/dropouts, 2-pole LP + 1-pole HP tone stack, and M/S WIDTH spread. PING PONG splits the pool into two 32 Ki-sample lines (0.74 s/side) with cross-feedback, DC blocker, loop LP, and bipolar SKEW (CCW shortens L down to 0.5×, CW shortens R down to 0.5×). TRIG IN freezes into a lossless integer-sample infinite repeat (input muted); changing shade clears incrementally (~35 ms).
 
 ## 6. Trigger input (TRIG IN)
 The trigger input's default meaning is **freeze** (gate high = frozen). Some effects have no buffer to freeze, so they get the closest equivalent:

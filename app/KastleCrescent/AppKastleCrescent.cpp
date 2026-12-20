@@ -15,6 +15,7 @@ namespace
 {
 alignas(4) uint8_t g_pool[kc::Beady::kBufBytes]; // shared audio memory pool (one effect runs at a time)
 static_assert(kc::Cloudy::kBufBytes <= sizeof(g_pool));
+static_assert(kc::Delay::kBufBytes <= sizeof(g_pool));
 static_assert(sizeof(kc::Dryads) <= sizeof(g_pool) && sizeof(kc::Tryads) <= sizeof(g_pool));
 alignas(4) int16_t g_reverb[kc::Reverb::kSize]; // global reverb (its own memory: it runs after every effect)
 
@@ -146,7 +147,15 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         return;
     }
     std::atomic_signal_fence(std::memory_order_acquire);
-    if (audio_effect_ == Effect::BARK)
+    if (audio_effect_ == Effect::DELAY)
+    {
+        if (reset)
+            delay_.Clear();
+        delay_.SetFreeze(trig);
+        delay_.ApplyPending();
+        delay_.Process(il, ir, ol, orr, size);
+    }
+    else if (audio_effect_ == Effect::BARK)
     {
         if (reset)
             bark_.Clear();
@@ -380,7 +389,19 @@ void AppKastleCrescent::UiLoop()
     const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::PITCH)->GetValue())) + pitch_cv_st;
     const float note = 48.0f + pitch_st;  // C3 + TUNE + CV
 
-    if (effect_ == Effect::BARK)
+    if (effect_ == Effect::DELAY)
+    {
+        kc::Delay::Controls c;
+        c.time = pot01(time);          // POT_5: TIME (hybrid sync / free)
+        c.feedback = pot01(feedback);  // POT_6: FEEDBACK (0-110% Tape / 0-100% Ping Pong)
+        c.amount = pot01(amount);      // POT_4: WEAR (Tape) / SKEW (Ping Pong)
+        c.tone = pot01(x);             // POT_2: TONE
+        c.width = pot01(y);            // POT_1: WIDTH
+        c.mode = shade_;               // 0 = TAPE (default), 1 = PING PONG
+        c.beat_s = beat_s;
+        delay_.SetControls(c);
+    }
+    else if (effect_ == Effect::BARK)
     {
         kc::Bark::Controls c;
         c.rate = pot01(time);       // POT_5: RATE (sample-rate reducer, off <= noon)
@@ -479,7 +500,9 @@ void AppKastleCrescent::StartEffect(Effect e)
     }
     switching_ = true;
     std::atomic_signal_fence(std::memory_order_seq_cst);
-    if (e == Effect::BARK)
+    if (e == Effect::DELAY)
+        delay_.Init(g_pool, SAMPLE_RATE);
+    else if (e == Effect::BARK)
         bark_.Init(SAMPLE_RATE);
     else if (e == Effect::DRYADS)
     {

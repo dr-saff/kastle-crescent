@@ -25,6 +25,7 @@
 #include "apps/KastleCrescent/dsp/ringy.hpp"
 #include "apps/KastleCrescent/dsp/coupled.hpp"
 #include "apps/KastleCrescent/dsp/bark.hpp"
+#include "apps/KastleCrescent/dsp/delay.hpp"
 #include "apps/KastleCrescent/dsp/reverb.hpp"
 
 namespace kastle2
@@ -42,6 +43,7 @@ public:
         DRYADS,
         TRYADS,
         BARK,
+        DELAY,
         COUNT
     };
 
@@ -66,6 +68,8 @@ public:
         // Bark (earthy browns/ambers/rusts): S-CURVE (tan), HARD (copper), FOLD (ochre), TRI (rust),
         // SHRED (crimson-brown), CRUSH (bronze), DRYAD (olive-brown)
         {"BARK", 7, {0xCC7018, 0xB84000, 0x906800, 0xA02808, 0x901010, 0x685010, 0x586808}},
+        // Delay (red): 0 = TAPE (default, pure red), 1 = PING PONG (crimson)
+        {"DELAY", 2, {0xFF0000, 0xCC0030}},
     };
 
     void Init() override;
@@ -148,6 +152,7 @@ private:
     kc::Cloudy cloudy_;
     kc::Ringy ringy_;
     kc::Bark bark_;
+    kc::Delay delay_;
     kc::Reverb reverb_; ///< global, after DRY/WET; runs on the second core (ReverbBlock / SecondCoreWorker)
     void ReverbBlock(q15_t *out, size_t size);
     alignas(4) q15_t rv_in_[2 * AUDIO_BUFFER_SIZE] = {};  ///< the mix handed to the second core
