@@ -25,6 +25,7 @@
 #include "apps/KastleCrescent/dsp/ringy.hpp"
 #include "apps/KastleCrescent/dsp/coupled.hpp"
 #include "apps/KastleCrescent/dsp/bark.hpp"
+#include "apps/KastleCrescent/dsp/sap.hpp"
 #include "apps/KastleCrescent/dsp/delay.hpp"
 #include "apps/KastleCrescent/dsp/reverb.hpp"
 
@@ -43,6 +44,7 @@ public:
         DRYADS,
         TRYADS,
         BARK,
+        SAP,
         DELAY,
         COUNT
     };
@@ -68,6 +70,8 @@ public:
         // Bark (earthy browns/ambers/rusts): S-CURVE (tan), HARD (copper), FOLD (ochre), TRI (rust),
         // SHRED (crimson-brown), CRUSH (bronze), DRYAD (olive-brown)
         {"BARK", 7, {0xCC7018, 0xB84000, 0x906800, 0xA02808, 0x901010, 0x685010, 0x586808}},
+        // Sap (purple): LATEX (vivid purple), WOUND (deep violet), CONE (bright orchid), SLICE (magenta), BURL (indigo)
+        {"SAP", 5, {0xA030FF, 0x7020FF, 0xC840FF, 0xE020C0, 0x5810D8}},
         // Delay (red): 0 = TAPE (default, pure red), 1 = PING PONG (rose-red)
         {"DELAY", 2, {0xFF0000, 0xFF0060}},
     };
@@ -162,6 +166,7 @@ private:
     bool rv_busy_ = false;                                  ///< a reverb job is running on the second core
     kc::Dryads *dryads_ = nullptr; ///< placement-constructed in g_pool while active
     kc::Tryads *tryads_ = nullptr;
+    kc::Sap *sap_ = nullptr;
     volatile Effect audio_effect_ = Effect::BEADY; ///< engine the audio thread runs
     volatile bool switching_ = true;               ///< pool being re-initialised: audio passes dry signal
     volatile int32_t dry_wet_q15_ = 16384;

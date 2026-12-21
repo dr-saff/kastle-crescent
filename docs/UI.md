@@ -54,19 +54,19 @@ one-handed modulation-depth tweaking on the top layer in exchange for twice as m
 things). **N** = two zones split at noon (each half has its own law). **Zones** = more than two regions along the
 travel. **S** = stepped. Percentages are of knob travel.
 
-| Knob | Beady *(orange)* | Cloudy *(white)* | Ringy *(gold)* | Dryads *(green)* | Tryads *(turquoise)* | Bark *(brown)* | Delay *(red)* |
-|---|---|---|---|---|---|---|---|
-| **POT_5 (TIME)** | **TIME** — **Zones**: 0–85 % granular position (**U**); 85–100 % delay, 8 synced steps (**S**) | **POSITION / TIME** — *Gran/Stretch:* **U** position; *Loop:* **N** (CCW synced, CW free 15 ms → max) | **POSITION** — **U** | **RATIO** — **N**: CCW→noon −12→+7 st, noon→CW +7→+24 st (B vs A) | **RATIO** — **Zones**: 11 voicings (interpolated) | **RATE** — **N**: CCW→noon off (2× OS); noon→CW SRR 44 → ~1.2 kHz | **TIME** — **N**: CCW synced (2 → 1/32 beat); CW free (25 ms–1 s Tape / 10 ms–0.74 s PP) |
-| **POT_6 (FEEDBACK)** | **FEEDBACK** — **U** | **DENSITY / FEEDBACK** — *Gran:* **B** density; *Stretch/Loop:* **U** feedback | **DAMPING** — **U** (CW = longer) | **DRIVE** — **U** | **DRIVE** — **U** (per-edge profiles) | **DRIVE / BITS** — **U** drive (1×–90.5×; BITS on CRUSH) | **FEEDBACK** — **U** (0–110 % soft-sat Tape / 0–99 % PP) |
-| **POT_4 (AMOUNT)** | **SIZE** — **Zones**: 0–33 % reverse (longest CCW); 33–100 % forward 15 ms → ~1 s | **SIZE** — **U** (grain size / window / loop length) | **STRUCTURE** — **U** | **COUPLE** — **Zones**: 4 coupling regimes (knots 25/50/75 %; antiphase ~75 %) | **COUPLE** — **Zones**: 6-knot 3-edge topology | **BIAS / FOLD** — **U** bias (FOLD on DRYAD) | **WEAR / SKEW** — *Tape:* **U** WEAR; *PP:* **B** SKEW (noon sym; CCW shortens L, CW shortens R) |
-| **POT_2 (X — timbre/tone)** | **DENSITY** — **B**: noon (±3 %) 1/clock, CCW regular, CW random (*Delay:* CCW div **S**, CW L/R spread) | **TEXTURE** — **Zones**: 0–37 % LP, 37–75 % HP, 75–100 % diffuser (*Gran:* shape on 0–75 %) | **BRIGHTNESS** — **U** | **FILTER** — **N** (overlapping): LP opens to ~55 %, HP rises from ~45 % | **FILTER** — **Zones**: 5-knot per-edge tilt | **TONE** — **B**: LP ← 45–55 % flat → HP | **TONE** — *Tape:* **N** (LP → warm → airy HP); *PP:* **U** loop LP |
-| **POT_1 (Y — shape/stereo)** | **SHAPE** — **U**: SQR → DECAY → BELL → SWELL (*Delay:* tap env > ~12 %) | **STEREO** — **U** stereo spread | **WIDTH** — **U**: 0 = mono, 1 = odd/even stereo | **BODY** — **U** morph across 15 body pairs | **BODY** — **U** morph across 17 body triples | **SPREAD** — **U**: 0 = same bias L/R, CW = opposed L/R | **WIDTH** — **U**: 0 = mono, 1 = full stereo / bounce |
-| **POT_3 (Z — extra)** | **RANDOM** — **B**: noon off, CW jitter, CCW outliers (*Delay:* CCW dark, CW drift) | — | — | **CYCLE** — **Zones**: <34 % pluck/sust, 34–72 % vactrol sag, >72 % chaos | **CYCLE** — **Zones**: <30 % / 30–72 % / >72 % as Dryads | — | **DRIVE** *(Tape only)* — **U** (0 → +22 dB preamp/bias sat) |
-| **SHIFT + POT_2** | **REVERB** — **N** (0–50 % send, 50–100 % decay + diffusion) | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** |
-| **SHIFT + POT_4** | **PITCH** *(grains)* — **B** (±24 st, noon detent) | **PITCH** *(Gran/Stretch)* — **B** (±24 st, noon detent) | **TUNE** — **B** (±24 st, noon detent) | **TUNE** *(Body A)* — **B** (±24 st, noon detent) | **TUNE** *(Body A)* — **B** (±24 st, noon detent) | — | **SPEED** — **B** (±24 st, 0.25×–4× varispeed, 1 V/oct CV) |
-| **SHIFT + POT_6** | **DRY / WET** — **U** crossfade | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** |
-| **Shades** | COLD · SUNNY · TAPE · SCORCH (4) | GRAN · STRETCH · LOOP × HI/LO-FI (6) | MODAL (1) | none *(BODY on POT_1)* | none *(BODY on POT_1)* | S-CURVE · HARD · FOLD · TRI · SHRED · CRUSH · DRYAD (7) | TAPE *(default)* · PING PONG (2) |
-| **TRIG IN** | Freeze | Freeze | Strum | Kick / hold sustain | Kick / hold sustain | — *(unused)* | Freeze *(lossless inf repeat)* |
+| Knob | Beady *(orange)* | Cloudy *(white)* | Ringy *(gold)* | Dryads *(green)* | Tryads *(turquoise)* | Bark *(brown)* | Sap *(purple)* | Delay *(red)* |
+|---|---|---|---|---|---|---|---|---|
+| **POT_5 (TIME)** | **TIME** — **Zones**: 0–85 % granular position (**U**); 85–100 % delay, 8 synced steps (**S**) | **POSITION / TIME** — *Gran/Stretch:* **U** position; *Loop:* **N** (CCW synced, CW free 15 ms → max) | **POSITION** — **U** | **RATIO** — **N**: CCW→noon −12→+7 st, noon→CW +7→+24 st (B vs A) | **RATIO** — **Zones**: 11 voicings (interpolated) | **RATE** — **N**: CCW→noon off (2× OS); noon→CW SRR 44 → ~1.2 kHz | **CENTER / RATE / FREQ / DRIFT / SPIN** — **U** (*Burl:* **B** ±89 Hz) | **TIME** — **N**: CCW synced (2 → 1/32 beat); CW free (25 ms–1 s Tape / 10 ms–0.74 s PP) |
+| **POT_6 (FEEDBACK)** | **FEEDBACK** — **U** | **DENSITY / FEEDBACK** — *Gran:* **B** density; *Stretch/Loop:* **U** feedback | **DAMPING** — **U** (CW = longer) | **DRIVE** — **U** | **DRIVE** — **U** (per-edge profiles) | **DRIVE / BITS** — **U** drive (1×–90.5×; BITS on CRUSH) | **SELF-PM / RESO / BIAS / STARVE / VORTEX** — *Latex/Slice:* **U**; *Wound/Cone/Burl:* **B** | **FEEDBACK** — **U** (0–110 % soft-sat Tape / 0–99 % PP) |
+| **POT_4 (AMOUNT)** | **SIZE** — **Zones**: 0–33 % reverse (longest CCW); 33–100 % forward 15 ms → ~1 s | **SIZE** — **U** (grain size / window / loop length) | **STRUCTURE** — **U** | **COUPLE** — **Zones**: 4 coupling regimes (knots 25/50/75 %; antiphase ~75 %) | **COUPLE** — **Zones**: 6-knot 3-edge topology | **BIAS / FOLD** — **U** bias (FOLD on DRYAD) | **X-FM / GHOST / INDEX / CHAOS / MORPH** — *Latex:* **B**; *others:* **U** | **WEAR / SKEW** — *Tape:* **U** WEAR; *PP:* **B** SKEW (noon sym; CCW shortens L, CW shortens R) |
+| **POT_2 (X — timbre/tone)** | **DENSITY** — **B**: noon (±3 %) 1/clock, CCW regular, CW random (*Delay:* CCW div **S**, CW L/R spread) | **TEXTURE** — **Zones**: 0–37 % LP, 37–75 % HP, 75–100 % diffuser (*Gran:* shape on 0–75 %) | **BRIGHTNESS** — **U** | **FILTER** — **N** (overlapping): LP opens to ~55 %, HP rises from ~45 % | **FILTER** — **Zones**: 5-knot per-edge tilt | **TONE** — **B**: LP ← 45–55 % flat → HP | **DAMP / CENTER / WAVE / SPUTTER / WHIP** — *Burl:* **B**; *Cone:* **N** (sine/S&H); *others:* **U** | **TONE** — *Tape:* **N** (LP → warm → airy HP); *PP:* **U** loop LP |
+| **POT_1 (Y — shape/stereo)** | **SHAPE** — **U**: SQR → DECAY → BELL → SWELL (*Delay:* tap env > ~12 %) | **STEREO** — **U** stereo spread | **WIDTH** — **U**: 0 = mono, 1 = odd/even stereo | **BODY** — **U** morph across 15 body pairs | **BODY** — **U** morph across 17 body triples | **SPREAD** — **U**: 0 = same bias L/R, CW = opposed L/R | **WIDTH** — **U**: 0 = mono, 1 = full stereo | **WIDTH** — **U**: 0 = mono, 1 = full stereo / bounce |
+| **POT_3 (Z — extra)** | **RANDOM** — **B**: noon off, CW jitter, CCW outliers (*Delay:* CCW dark, CW drift) | — | — | **CYCLE** — **Zones**: <34 % pluck/sust, 34–72 % vactrol sag, >72 % chaos | **CYCLE** — **Zones**: <30 % / 30–72 % / >72 % as Dryads | — | — | **DRIVE** *(Tape only)* — **U** (0 → +22 dB preamp/bias sat) |
+| **SHIFT + POT_2** | **REVERB** — **N** (0–50 % send, 50–100 % decay + diffusion) | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** |
+| **SHIFT + POT_4** | **PITCH** *(grains)* — **B** (±24 st, noon detent) | **PITCH** *(Gran/Stretch)* — **B** (±24 st, noon detent) | **TUNE** — **B** (±24 st, noon detent) | **TUNE** *(Body A)* — **B** (±24 st, noon detent) | **TUNE** *(Body A)* — **B** (±24 st, noon detent) | — | — | **SPEED** — **B** (±24 st, 0.25×–4× varispeed, 1 V/oct CV) |
+| **SHIFT + POT_6** | **DRY / WET** — **U** crossfade | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** |
+| **Shades** | COLD · SUNNY · TAPE · SCORCH (4) | GRAN · STRETCH · LOOP × HI/LO-FI (6) | MODAL (1) | none *(BODY on POT_1)* | none *(BODY on POT_1)* | S-CURVE · HARD · FOLD · TRI · SHRED · CRUSH · DRYAD (7) | LATEX · WOUND · CONE · SLICE · BURL (5) | TAPE *(default)* · PING PONG (2) |
+| **TRIG IN** | Freeze | Freeze | Strum | Kick / hold sustain | Kick / hold sustain | — *(unused)* | Hold *(freeze modulators)* | Freeze *(lossless inf repeat)* |
 
 All 7 **MOD** knobs (`MODE + POT_1..6` and `SHIFT + MODE + POT_4`) are **B** attenuverters (noon ±3 % = off).
 
@@ -145,6 +145,7 @@ effect change flashes all three LEDs in the new effect's hue.
 | **Dryads** | green | 1 (`BODY` morph on `POT_1`) |
 | **Tryads** | turquoise | 1 (`BODY` morph on `POT_1`) |
 | **Bark** | brown *(dim amber/red-orange)* | 7 (`S-CURVE`, `HARD`, `FOLD`, `TRI`, `SHRED`, `CRUSH`, `DRYAD`) |
+| **Sap** | purple *(purple / violet / orchid / magenta / indigo)* | 5 (`LATEX`, `WOUND`, `CONE`, `SLICE`, `BURL`) |
 | **Delay** | red *(pure red / rose-red)* | 2 (`TAPE`, `PING PONG`) |
 
 **CPU overload indicator:** LED 2 flashes **red** for 250 ms if an audio block exceeds 90 % of its time budget or
@@ -206,6 +207,21 @@ blocker, and block-rate automatic gain compensation:
 - **TONE (`POT_2`):** bipolar LP ← 45–55 % flat → HP.
 - **SPREAD (`POT_1`):** amount of opposing L/R bias for stereo asymmetry.
 
+### Sap — purple
+Five experimental stereo phase/chorus/modulation hybrids ported from Crescent's `lib/fx_sap.h` ([`dsp/sap.hpp`](../dsp/sap.hpp),
+placement-constructed inside the shared 128 KB pool):
+
+| Shade | TIME (`POT_5`) | FEEDBACK (`POT_6`) | AMOUNT (`POT_4`) | X (`POT_2`) | Y (`POT_1`) |
+|---|---|---|---|---|---|
+| **LATEX** | CENTER *(0.6–26 ms)* | SELF-PM *(elastic PM + wobble)* | X-FM *(bipolar L/R cross-FM + fb)* | DAMP *(2-pole BBD/tape LP)* | WIDTH *(mono → stereo)* |
+| **WOUND** | RATE *(0.25–181 Hz LFO)* | RESO *(bipolar ±resonance)* | GHOST *(dry+AP → dry×AP morph)* | CENTER *(75–3590 Hz formant)* | WIDTH |
+| **CONE** | FREQ *(1–776 Hz audio-rate FM)* | BIAS *(bipolar AP center freq)* | INDEX *(FM depth)* | WAVE *(sine/+fb → S&H/−fb)* | WIDTH |
+| **SLICE** | DRIFT *(Lorenz speed)* | STARVE *(BBD clock starvation)* | CHAOS *(tap depth 1.5–15.5 ms)* | SPUTTER *(feedback + sputter)* | WIDTH |
+| **BURL** | SPIN *(bipolar ±89 Hz SSB shift)* | VORTEX *(bipolar ±feedback)* | MORPH *(SSB → fold → L×R x-ring)* | WHIP *(bipolar env bullwhip)* | WIDTH |
+
+- **`TRIG IN`:** **Hold** — freezes internal modulators (LFO/carrier phase, Lorenz ODE, S&H clock, envelope followers)
+  so the sweep or chaos stops in place while audio continues to pass through.
+
 ### Delay — red
 | Shade | TIME (`POT_5`) | FEEDBACK (`POT_6`) | AMOUNT (`POT_4`) | X (`POT_2`) | Y (`POT_1`) | Z (`POT_3`) |
 |---|---|---|---|---|---|---|
@@ -222,6 +238,7 @@ blocker, and block-rate automatic gain compensation:
 - **Delay:** **Lossless freeze** (feedback locked at 100 % with no loss, input muted, varispeed playable at 1 V/oct).
 - **Ringy:** **Strum** (excites the modal bank with an internal impulse, even with no audio input).
 - **Dryads, Tryads:** **Kick / sustain** (rising edge strikes all bodies; holding the gate sustains the vactrol cycle).
+- **Sap:** **Hold** (freezes internal modulators — LFO/carrier phase, Lorenz chaos, S&H, and envelopes — in place).
 - **Bark:** unused.
 
 ## 7. Persistence & MIDI
@@ -233,5 +250,4 @@ blocker, and block-rate automatic gain compensation:
 
 ## 8. Deferred from v1.0
 
-- **Cloudy Spectral** (phase vocoder) and **Sap** (from Crescent FM-1) are not included in v1.0 and remain candidates
-  for future releases.
+- **Cloudy Spectral** (phase vocoder) is not included in v1.0 and remains a candidate for a future release.

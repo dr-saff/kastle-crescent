@@ -154,6 +154,14 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
         delay_.ApplyPending();
         delay_.Process(il, ir, ol, orr, size);
     }
+    else if (audio_effect_ == Effect::SAP)
+    {
+        if (reset)
+            sap_->Clear();
+        sap_->SetHold(trig);
+        sap_->ApplyPending();
+        sap_->Process(il, ir, ol, orr, size);
+    }
     else if (audio_effect_ == Effect::BARK)
     {
         if (reset)
@@ -388,6 +396,17 @@ void AppKastleCrescent::UiLoop()
         c.beat_s = beat_s;
         delay_.SetControls(c);
     }
+    else if (effect_ == Effect::SAP)
+    {
+        kc::Sap::Controls c;
+        c.shade = shade_;           // 0 LATEX, 1 WOUND, 2 CONE, 3 SLICE, 4 BURL
+        c.time = pot01(time);       // POT_5: CENTER / RATE / FREQ / DRIFT / SPIN
+        c.fb = pot01(feedback);     // POT_6: SELF-PM / RESO / BIAS / STARVE / VORTEX
+        c.amount = pot01(amount);   // POT_4: X-FM / GHOST / INDEX / CHAOS / MORPH
+        c.x = pot01(x);             // POT_2: DAMP / CENTER / WAVE / SPUTTER / WHIP
+        c.width = pot01(y);         // POT_1: WIDTH (0 = mono, 1 = full stereo)
+        sap_->SetControls(c);
+    }
     else if (effect_ == Effect::BARK)
     {
         kc::Bark::Controls c;
@@ -489,6 +508,11 @@ void AppKastleCrescent::StartEffect(Effect e)
     std::atomic_signal_fence(std::memory_order_seq_cst);
     if (e == Effect::DELAY)
         delay_.Init(g_pool, SAMPLE_RATE);
+    else if (e == Effect::SAP)
+    {
+        sap_ = new (g_pool) kc::Sap();
+        sap_->Init(SAMPLE_RATE);
+    }
     else if (e == Effect::BARK)
         bark_.Init(SAMPLE_RATE);
     else if (e == Effect::DRYADS)

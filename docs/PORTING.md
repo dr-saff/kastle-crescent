@@ -28,10 +28,11 @@ character, but is a dedicated Kastle 2 firmware built on the [Bastl Kastle 2 SDK
 | [`dsp/ringy.hpp`](../dsp/ringy.hpp) | `crescent/rings_wrap.cc` → MI Rings (MIT) | 16-mode fixed-point modal bank (single voice, partials < `fs/4`, Q ≤ 20,000), odd/even stereo width blend, internal strum |
 | [`dsp/coupled.hpp`](../dsp/coupled.hpp) | `lib/osc_dryad.h`, `lib/osc_tryad.h` | Unified templated pure-integer engine for both **Dryads** (15 body pairs) and **Tryads** (17 body triples): Q16 fractional waveguides, Q23 TPT SVF Twin-T, integer CdS vactrol sag governors |
 | [`dsp/bark.hpp`](../dsp/bark.hpp) | `crescent/fx.c` (Bark drive/crush) | 7 pure-integer shapers (`S-CURVE`, `HARD`, `FOLD`, `TRI`, `SHRED`, `CRUSH`, `DRYAD` triode+fold with rail sag), 2× oversampled half-band FIR, DC blocker, block-rate AGC |
+| [`dsp/sap.hpp`](../dsp/sap.hpp) | `lib/fx_sap.h` (Sap) | Pure-integer Q15/Q23 port of all 5 modes (`LATEX`, `WOUND`, `CONE`, `SLICE`, `BURL`) placement-constructed inside the 128 KB pool (~22 KB total incl. delay lines & LUTs, 0 B extra static RAM) |
 | [`dsp/delay.hpp`](../dsp/delay.hpp) | `crescent/fx.c` (Tape / Ping Pong) | Pure 32-bit fixed-point in the 128 KB pool: 64 Ki-sample mono-core varispeed (`0.25×`–`4×`) TAPE with independent `DRIVE` & `WEAR`, or dual 32 Ki-sample PING PONG with bipolar `SKEW` and lossless freeze |
 | [`dsp/reverb.hpp`](../dsp/reverb.hpp) | `lib/clouds_reverb.h` → MI Clouds (MIT) | Fixed-point Clouds reverb (4 allpass diffusers + 2 delay loops) running on **Core 1** at half rate (22 kHz, `[1 2 1]/4` decimation in, linear interp out, 11/16 scaled lines) with its own 32 KB buffer |
 
-*Deferred from v1.0:* **Cloudy Spectral** (phase vocoder) and **Sap** (`lib/fx_sap.h`).
+*Deferred from v1.0:* **Cloudy Spectral** (phase vocoder).
 
 ## RP2040 Footprint (v1.0)
 
@@ -39,7 +40,7 @@ Measured from the Release build (`arm-none-eabi-gcc` 14.2, Pico SDK 2.x):
 
 | Region | Used | Capacity | Usage |
 |---|---|---|---|
-| **FLASH** | ~381 KB | 512 KB | ~73 % |
+| **FLASH** | ~392 KB | 512 KB | ~75 % |
 | **RAM** | ~234 KB | 240 KB | ~95 % *(includes 128 KB shared audio pool + 32 KB reverb buffer)* |
 | **FASTCODE** | ~11.5 KB | 16 KB | ~71 % |
 
@@ -63,8 +64,8 @@ copies it into `build/sdk/`, drops `app/KastleCrescent/` and `dsp/` into place, 
 - **Firmware build:** `./scripts/build.sh` produces `dist/kastle-crescent.uf2` and stamps
   `firmware/kastle-crescent-<short-sha>.uf2` from the current source commit.
 - **Host tests:** `./scripts/host_test.sh` compiles and runs the desktop test harnesses in [`host/`](../host/)
-  (`test_beady`, `test_cloudy`, `test_ringy`, `test_coupled`, `test_bark`, `test_delay`, `test_reverb`) with
-  sanitizers enabled.
+  (`test_beady`, `test_cloudy`, `test_ringy`, `test_coupled`, `test_bark`, `test_sap`, `test_delay`, `test_reverb`)
+  with sanitizers enabled.
 
 ## Licensing
 

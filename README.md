@@ -1,6 +1,6 @@
 # Kastle Crescent
 
-**v1.0** — Custom effects firmware for **Bastl Kastle 2 / Citadel**, bringing a curated suite of 7 stereo DSP
+**v1.0** — Custom effects firmware for **Bastl Kastle 2 / Citadel**, bringing a curated suite of 8 stereo DSP
 engines and a global dual-core reverb from **[Crescent](https://github.com/dr-saff/crescent)** (the custom firmware
 for the Sonicware LIVEN FM-1) to the Kastle 2 hardware.
 
@@ -9,8 +9,8 @@ for the Sonicware LIVEN FM-1) to the Kastle 2 hardware.
 
 ## What this firmware provides
 
-Kastle Crescent turns Kastle 2 / Citadel into a dedicated multi-effect processor powered by 7 fixed-point stereo
-engines — **20 discrete modes/shades** plus continuous multi-body physical-modelling morphing — all feeding a
+Kastle Crescent turns Kastle 2 / Citadel into a dedicated multi-effect processor powered by 8 fixed-point stereo
+engines — **25 discrete modes/shades** plus continuous multi-body physical-modelling morphing — all feeding a
 **global Clouds-style one-knob reverb** running on the RP2040's second core:
 
 | Effect | Colour | Modes / Shades | Character |
@@ -21,6 +21,7 @@ engines — **20 discrete modes/shades** plus continuous multi-body physical-mod
 | **Dryads** | green | continuous `BODY` morph (15 pairs) | Dual coupled physical-modelling resonators (Wood / Skin / Metal / Reed / Twin-T) with vactrol sag, chaos, and kick/sustain on `TRIG IN` |
 | **Tryads** | turquoise | continuous `BODY` morph (17 triples) | Triple coupled physical-modelling resonators with 3-edge coupling topologies, per-edge tilt/drive, and kick/sustain on `TRIG IN` |
 | **Bark** | brown | `S-CURVE` · `HARD` · `FOLD` · `TRI` · `SHRED` · `CRUSH` · `DRYAD` | 2× oversampled waveshaper, bitcrusher, sample-rate reducer, and triode/fold saturation with auto gain compensation and L/R bias spread |
+| **Sap** | purple | `LATEX` · `WOUND` · `CONE` · `SLICE` · `BURL` | 5 experimental stereo phase/chorus hybrids: through-zero self-PM flanger, ghost-multiply phaser, 12-stage audio-rate all-pass FM, starved-BBD Lorenz chaos swarm, and Hilbert SSB/wavefold/x-ring whirlpool |
 | **Delay** | red | `TAPE` *(default)* · `PING PONG` | True varispeed (`0.25×`–`4×`, 1 V/oct) stereo tape delay with independent drive & wear, or stereo ping-pong delay with skew and lossless freeze |
 
 Every effect retains Kastle 2's stock **LFO, rungler, tempo/rhythm, swing, input/output gain, MIDI, and settings**.
