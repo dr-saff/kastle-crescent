@@ -5,8 +5,8 @@
          }
      }
 -    lfo_mod_.UpdateValues(pots_[Pot::LFO_MOD]->GetValue(), Kastle2::hw.GetAnalogValue(Hardware::AnalogInput::PARAM_2));
-+    // Kastle Crescent: the PARAM_2 (LFO MOD) jack is a CV input (PITCH / TUNE), so it must not drive lfo_mod_
-+    lfo_mod_.UpdateValues(pots_[Pot::LFO_MOD]->GetValue(), 0);
++    // Kastle Crescent: POT_3 is the 6th effect knob and PARAM_2 is PITCH/TUNE/SPEED CV, so disable Base lfo_mod_
++    lfo_mod_.UpdateValues(POT_HALF, 0);
  
      // Switch layers
      LayersHandling();

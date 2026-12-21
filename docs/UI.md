@@ -6,14 +6,13 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 
 1. **Keep FX Wizard's layout.** Everything that isn't effect-specific stays where FX Wizard has it: the LFO and
    rungler, tempo/rhythm, input/output gain, the patch points.
-2. **Every effect uses the same 5 + 1 + 3 controls.** Five effect parameters (`TIME`, `FEEDBACK`, `AMOUNT`, `X`, `Y`)
-   on the NORMAL layer; `MODE + POT_3` for the 6th effect parameter (`RANDOM` on Beady, `CYCLE` on Dryads/Tryads,
-   `DRIVE` on Tape Delay); the globals (`REVERB`, `PITCH / TUNE`, `DRY/WET`) on SHIFT next to the stock Kastle
-   `INPUT GAIN`, `RHYTHM`, `OUTPUT GAIN` and `TEMPO`.
+2. **Every effect uses the same 6 + 3 controls.** Up to six effect parameters (`POT_1`–`POT_6`: `Y`, `X`, `Z`/extra,
+   `AMOUNT`, `TIME`, `FEEDBACK`) on the NORMAL layer; the globals (`REVERB`, `PITCH / TUNE / SPEED`, `DRY/WET`) on SHIFT
+   next to the stock Kastle `INPUT GAIN`, `RHYTHM`, `OUTPUT GAIN` and `TEMPO`.
    **All 7 CV jacks are S&H-stepped on the Kastle clock** (~5 ms after each clock tick, same timing as FX Wizard's
-   `STEP`): `PITCH_1` (`FREE`) → `POT_1 (Y)`, `PITCH_2` (`STEP`) → `POT_2 (X)`, `PARAM_1` (`FEEDBACK`) → `MODE + POT_3`,
-   `PARAM_2` (`LFO MOD`) → `SHIFT + POT_4` (`PITCH / TUNE`, 1 V/oct at full CW), `PARAM_3` (`AMOUNT`) → `POT_4`,
-   `MODE` → `POT_5`, `RESET` → `POT_6`. Their attenuverters sit on `MODE + POT_1/2/4/5/6` and `SHIFT + MODE + POT_3/4`,
+   `STEP`): `PITCH_1` (`FREE`) → `POT_1 (Y)`, `PITCH_2` (`STEP`) → `POT_2 (X)`, `PARAM_1` (`FEEDBACK`) → `POT_3`,
+   `PARAM_2` (`LFO MOD`) → `SHIFT + POT_4` (`PITCH / TUNE / SPEED`, 1 V/oct at full CW), `PARAM_3` (`AMOUNT`) → `POT_4`,
+   `MODE` → `POT_5`, `RESET` → `POT_6`. Their attenuverters sit uniformly on `MODE + POT_1..6` and `SHIFT + MODE + POT_4`,
    all defaulting to noon (off). **[D]**
 3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
    smoothly (modes, recording quality). Anything continuous goes on a knob.
@@ -28,14 +27,14 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 |---|---|---|---|---|
 | POT_1 (TIME MOD) | **Y**: shape / stereo family | INPUT GAIN (stock) | **Y MOD** (`PITCH_1` / `FREE` jack) | — |
 | POT_2 (FEEDBACK MOD) | **X**: timbre / tone / texture family | **REVERB** (one knob) | **X MOD** (`PITCH_2` / `STEP` jack) | — |
-| POT_3 (LFO MOD) | LFO MOD | RHYTHM (stock) | **RANDOM** (Beady) / **CYCLE** (Dryads, Tryads) / **DRIVE** (Tape Delay) | **MODE+POT_3 MOD** (`PARAM_1` / `FEEDBACK` jack) |
-| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **PITCH / TUNE** (±24 st, noon detent) | **AMOUNT MOD** (`PARAM_3` / `AMOUNT` jack) | **PITCH MOD** (`PARAM_2` / `LFO MOD` jack, 1 V/oct @ CW) |
+| POT_3 (LFO MOD) | **Z**: **RANDOM** (Beady) / **CYCLE** (Dryads, Tryads) / **DRIVE** (Tape Delay) | RHYTHM (stock) | **Z MOD** (`PARAM_1` / `FEEDBACK` jack) | — |
+| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **PITCH / TUNE / SPEED** (±24 st, noon detent) | **AMOUNT MOD** (`PARAM_3` / `AMOUNT` jack) | **PITCH MOD** (`PARAM_2` / `LFO MOD` jack, 1 V/oct @ CW) |
 | POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN (stock) | **TIME MOD** (`MODE` jack) | — |
 | POT_6 (FEEDBACK) | **FEEDBACK / DRIVE**: effect parameter | **DRY/WET** | **FEEDBACK MOD** (`RESET` jack) | — |
 | POT_7 (LFO) | LFO | TEMPO (stock) | SWING (stock) | — |
 
 **Naming rules [D]:** `POT_2 (X)` is consistently **timbre / tone / texture**; `POT_1 (Y)` is consistently **shape / stereo**;
-`POT_6 (FEEDBACK)` carries **FEEDBACK / DAMPING / DRIVE**; `SHIFT + POT_4` carries **PITCH / TUNE** on every pitched effect.
+`POT_6 (FEEDBACK)` carries **FEEDBACK / DAMPING / DRIVE**; `SHIFT + POT_4` carries **PITCH / TUNE / SPEED** on every pitched/varispeed effect.
 
 ### Effect parameters & knob curves (knobs as rows, instruments as columns)
 
@@ -50,14 +49,14 @@ travel. **S** = stepped. Percentages are of knob travel.
 | **POT_4 (AMOUNT)** | **SIZE** — **Zones**: 0–33 % reverse (longest CCW); 33–100 % forward 15 ms → ~1 s | **SIZE** — **U** (grain size / window / loop length) | **STRUCTURE** — **U** | **COUPLE** — **Zones**: 4 coupling regimes (knots 25/50/75 %; antiphase ~75 %) | **COUPLE** — **Zones**: 6-knot 3-edge topology | **BIAS / FOLD** — **U** bias (FOLD on DRYAD) | **WEAR / SKEW** — *Tape:* **U** WEAR; *PP:* **B** SKEW (noon sym; CCW shortens L, CW shortens R) |
 | **POT_2 (X — timbre/tone)** | **DENSITY** — **B**: noon (±3 %) 1/clock, CCW regular, CW random (*Delay:* CCW div **S**, CW L/R spread) | **TEXTURE** — **Zones**: 0–37 % LP, 37–75 % HP, 75–100 % diffuser (*Gran:* shape on 0–75 %) | **BRIGHTNESS** — **U** | **FILTER** — **N** (overlapping): LP opens to ~55 %, HP rises from ~45 % | **FILTER** — **Zones**: 5-knot per-edge tilt | **TONE** — **B**: LP ← 45–55 % flat → HP | **TONE** — *Tape:* **N** (LP → warm → airy HP); *PP:* **U** loop LP |
 | **POT_1 (Y — shape/stereo)** | **SHAPE** — **U**: SQR → DECAY → BELL → SWELL (*Delay:* tap env > ~12 %) | **STEREO** — **U** stereo spread | **WIDTH** — **U**: 0 = mono, 1 = odd/even stereo | **BODY** — **U** morph across 15 body pairs | **BODY** — **U** morph across 17 body triples | **SPREAD** — **U**: 0 = same bias L/R, CW = opposed L/R | **WIDTH** — **U**: 0 = mono, 1 = full stereo / bounce |
-| **MODE + POT_3** | **RANDOM** — **B**: noon off, CW jitter, CCW outliers (*Delay:* CCW dark, CW drift) | — | — | **CYCLE** — **Zones**: <34 % pluck/sust, 34–72 % vactrol sag, >72 % chaos | **CYCLE** — **Zones**: <30 % / 30–72 % / >72 % as Dryads | — | **DRIVE** *(Tape only)* — **U** (0 → +22 dB preamp/bias sat) |
+| **POT_3 (Z — extra)** | **RANDOM** — **B**: noon off, CW jitter, CCW outliers (*Delay:* CCW dark, CW drift) | — | — | **CYCLE** — **Zones**: <34 % pluck/sust, 34–72 % vactrol sag, >72 % chaos | **CYCLE** — **Zones**: <30 % / 30–72 % / >72 % as Dryads | — | **DRIVE** *(Tape only)* — **U** (0 → +22 dB preamp/bias sat) |
 | **SHIFT + POT_2** | **REVERB** — **N** (0–50 % send, 50–100 % decay + diffusion) | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** | **REVERB** — **N** |
 | **SHIFT + POT_4** | **PITCH** *(grains)* — **B** (±24 st, noon detent) | **PITCH** *(Gran/Stretch)* — **B** (±24 st, noon detent) | **TUNE** — **B** (±24 st, noon detent) | **TUNE** *(Body A)* — **B** (±24 st, noon detent) | **TUNE** *(Body A)* — **B** (±24 st, noon detent) | — | **SPEED** — **B** (±24 st, 0.25×–4× varispeed, 1 V/oct CV) |
 | **SHIFT + POT_6** | **DRY / WET** — **U** crossfade | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** | **DRY / WET** — **U** |
 | **Shades** | COLD · SUNNY · TAPE · SCORCH (4) | GRAN · STRETCH · LOOP × HI/LO-FI (6) | MODAL (1) | none *(BODY on POT_1)* | none *(BODY on POT_1)* | S-CURVE · HARD · FOLD · TRI · SHRED · CRUSH · DRYAD (7) | TAPE *(default)* · PING PONG (2) |
 | **TRIG IN** | Freeze | Freeze | Strum | Kick / hold sustain | Kick / hold sustain | — *(unused)* | Freeze *(lossless inf repeat)* |
 
-All 7 **MOD** knobs (`MODE + POT_1/2/4/5/6` and `SHIFT + MODE + POT_3/4`) are **B** attenuverters (noon ±3 % = off).
+All 7 **MOD** knobs (`MODE + POT_1..6` and `SHIFT + MODE + POT_4`) are **B** attenuverters (noon ±3 % = off).
 
 ### CV jacks (all 7 S&H-stepped on the Kastle clock)
 
@@ -65,8 +64,8 @@ All 7 **MOD** knobs (`MODE + POT_1/2/4/5/6` and `SHIFT + MODE + POT_3/4`) are **
 |---|---|---|---|
 | Mid-left top (`FREE`) | `PITCH_1` | **POT_1 (Y)** | `MODE + POT_1` |
 | Mid-left bottom (`STEP`) | `PITCH_2` | **POT_2 (X)** | `MODE + POT_2` |
-| Bottom-left top (`FEEDBACK`) | `PARAM_1` | **MODE + POT_3** *(when available)* | `SHIFT + MODE + POT_3` |
-| Bottom-left bottom (`LFO MOD`) | `PARAM_2` | **SHIFT + POT_4** *(PITCH / TUNE)* | `SHIFT + MODE + POT_4` *(1 V/oct @ CW)* |
+| Bottom-left top (`FEEDBACK`) | `PARAM_1` | **POT_3 (Z)** *(when available)* | `MODE + POT_3` |
+| Bottom-left bottom (`LFO MOD`) | `PARAM_2` | **SHIFT + POT_4** *(PITCH / TUNE / SPEED)* | `SHIFT + MODE + POT_4` *(1 V/oct @ CW)* |
 | Right top (`AMOUNT`) | `PARAM_3` | **POT_4 (AMOUNT)** | `MODE + POT_4` |
 | Right mid (`MODE`) | `MODE` | **POT_5 (TIME)** | `MODE + POT_5` |
 | Right bottom (`RESET`) | `RESET` | **POT_6 (FEEDBACK)** | `MODE + POT_6` |
@@ -96,8 +95,8 @@ full rate.
 | **SHIFT + MODE held 2 s**, no pot touched | **Next effect**. Each effect remembers its shade. | **[D]** |
 | …then **keep SHIFT held** (MODE released) and **press MODE** | **Next effect at each press** (quick cycling; tap tempo is ignored until SHIFT is released; SDK patch 0004) | **[D]** |
 | SHIFT held, tap MODE (SHIFT pressed first) | Tap tempo (unchanged) | [D] |
-| MODE + POT_1 / 2 / 4 / 5 / 6 | Y / X / AMOUNT / TIME / FEEDBACK MOD; MODE + POT_3 = RANDOM (Beady) / CYCLE (Dryads, Tryads) / DRIVE (Tape Delay). Touching a pot cancels the MODE-tap shade change. | [D] |
-| SHIFT + MODE + POT_3 / POT_4 | Attenuverters for MODE + POT_3 (`PARAM_1` jack) and SHIFT + POT_4 (`PARAM_2` jack, 1 V/oct @ CW). Touching a pot cancels the 2 s effect-change gesture. | [D] |
+| MODE + POT_1..6 | CV attenuverters for POT_1..6 (Y / X / Z / AMOUNT / TIME / FEEDBACK MOD). Touching a pot cancels the MODE-tap shade change. | [D] |
+| SHIFT + MODE + POT_4 | Attenuverter for SHIFT + POT_4 (`PARAM_2` jack, 1 V/oct @ CW). Touching a pot cancels the 2 s effect-change gesture. | [D] |
 | SHIFT + POT_2 / POT_4 / POT_6 | REVERB / PITCH-TUNE / DRY/WET (SHIFT + POT_1 / 3 / 5 / 7 = stock INPUT GAIN / RHYTHM / OUTPUT GAIN / TEMPO) | [D] |
 | MODE + POT_7 | SWING (unchanged) | [D] |
 | SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[D]** |
@@ -158,7 +157,7 @@ hard to tell apart; the LED 2/3 number flash identifies the shade.
 - **DENSITY (`POT_2`):** CCW = regular, CW = random, noon detent = **one grain per Kastle clock tick**. In delay mode:
   CCW = clock-division ratios, CW = L/R time spread.
 - **SHAPE (`POT_1`):** SQR → DECAY → BELL → SWELL (delay mode: tap envelope above ~12 %).
-- **RANDOM (`MODE + POT_3`):** bipolar attenurandomizer (noon = off, CW = scatter, CCW = sparse outliers; delay mode:
+- **RANDOM (`POT_3`):** bipolar attenurandomizer (noon = off, CW = scatter, CCW = sparse outliers; delay mode:
   CCW = dark tone, CW = time/pitch drift).
 - **PITCH (`SHIFT + POT_4`):** ±24 st grain transposition (not applied in delay mode).
 - **Shades = recording quality:** COLD (44 kHz 16-bit), SUNNY (33 kHz 12-bit), TAPE (22 kHz 16-bit soft-clip),
@@ -196,8 +195,8 @@ odd+even modes, 1 = full odd → L / even → R stereo split), `SHIFT + POT_4` =
 ### Dryads — green / Tryads — turquoise (separate effects)
 - **No shades:** the body materials are on **`POT_1` (BODY)**, Crescent's continuous MORPH over Dryads' 15 pairs
   and Tryads' 17 triples of WOOD/SKIN/METAL/REED/TWIN-T (modulatable by `PITCH_1` via `MODE + POT_1`).
-- `POT_5` = RATIO, `POT_6` = DRIVE, `POT_4` = COUPLE, `POT_2` = FILTER, `POT_1` = BODY, **`MODE + POT_3` = CYCLE**
-  (pluck → sustain → vactrol → chaos; modulatable by `PARAM_1` via `SHIFT + MODE + POT_3`).
+- `POT_5` = RATIO, `POT_6` = DRIVE, `POT_4` = COUPLE, `POT_2` = FILTER, `POT_1` = BODY, **`POT_3` = CYCLE**
+  (pluck → sustain → vactrol → chaos; modulatable by `PARAM_1` via `MODE + POT_3`).
 - Body A pitch = C3 + **TUNE (`SHIFT + POT_4`, ±24 st + `PARAM_2` CV)**. TRIG = kick (noise strike); gate held = sustain.
 - **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, pure fixed-point integer
   throughout the audio path (waveguides with Q16 fractional length, TWIN-T as a TPT SVF with Q23 states, integer
@@ -228,13 +227,13 @@ Rule: TIME = the rate-like control, FEEDBACK = resonance/self-interaction, AMOUN
 4th knob. Y = WIDTH for all shades.
 
 ### Delay — red
-| Shade | TIME | FEEDBACK | AMOUNT | X | Y | MODE + POT_3 |
+| Shade | TIME | FEEDBACK | AMOUNT | X | Y | POT_3 (Z) |
 |---|---|---|---|---|---|---|
 | TAPE *(default)* | TIME | FEEDBACK (0–110 %) | WEAR | TONE | WIDTH | DRIVE (0 → +22 dB) |
 | PING PONG | TIME | FEEDBACK | SKEW (bipolar L/R time offset, noon = symmetric) **[D]** | TONE | WIDTH | — |
 - TIME uses Crescent's mirrored hybrid law: tempo-synced divisions on the left of noon, free time on the right.
 - **`SHIFT + POT_4` = SPEED** (±24 st, noon detent = `1×`, `0.25×`–`4×` true varispeed motor speed; tracks `PARAM_2` CV at 1 V/oct). Slow speeds stretch the buffer up to 4 s with darker low-ips fidelity and slower wow/flutter; moving speed repitches echoes in real time; when frozen (`TRIG IN`), plays the lossless loop chromatically at 1 V/oct.
-- **Implementation notes (`dsp/delay.hpp`):** pure 32-bit fixed-point in the shared 128 KB pool. TAPE uses the full 64 Ki-sample mono ring (up to 1 s at 1×) with slewed time, fractional varispeed transport, independent `DRIVE` (`MODE + POT_3`, 1×–12× preamp/bias saturation) and `WEAR` (`POT_4`, wow/flutter, oxide grit, gated hiss/crackle/dropouts, HF erosion), 2-pole LP + 1-pole HP tone stack, and M/S WIDTH spread. PING PONG splits the pool into two 32 Ki-sample lines (0.74 s/side at 1×) with cross-feedback, DC blocker, loop LP, and bipolar SKEW (CCW shortens L down to 0.5×, CW shortens R down to 0.5×). TRIG IN freezes into a lossless varispeed infinite repeat (input muted); changing shade clears incrementally (~35 ms).
+- **Implementation notes (`dsp/delay.hpp`):** pure 32-bit fixed-point in the shared 128 KB pool. TAPE uses the full 64 Ki-sample mono ring (up to 1 s at 1×) with slewed time, fractional varispeed transport, independent `DRIVE` (`POT_3`, 1×–12× preamp/bias saturation) and `WEAR` (`POT_4`, wow/flutter, oxide grit, gated hiss/crackle/dropouts, HF erosion), 2-pole LP + 1-pole HP tone stack, and M/S WIDTH spread. PING PONG splits the pool into two 32 Ki-sample lines (0.74 s/side at 1×) with cross-feedback, DC blocker, loop LP, and bipolar SKEW (CCW shortens L down to 0.5×, CW shortens R down to 0.5×). TRIG IN freezes into a lossless varispeed infinite repeat (input muted); changing shade clears incrementally (~35 ms).
 
 ## 6. Trigger input (TRIG IN)
 The trigger input's default meaning is **freeze** (gate high = frozen). Some effects have no buffer to freeze, so they get the closest equivalent:

@@ -42,24 +42,24 @@ void AppKastleCrescent::Init()
         return FancyPot::Create({.pot = pot, .layer = layer, .initial_value = init, .midi_cc = midi,
                                  .deadzone = deadzone, .freeze = freeze});
     };
-    // docs/UI.md §2: every effect parameter on NORMAL; MODE + a parameter knob = its modulation amount;
+    // docs/UI.md §2: all 6 effect parameters on NORMAL (POT_1..POT_6); MODE + POT_1..POT_6 = their CV attenuverters;
     // SHIFT keeps the stock Kastle gains / rhythm / tempo and carries REVERB / PITCH / DRY-WET;
-    // SHIFT + MODE + POT_3 / POT_4 = modulation amounts for MODE + POT_3 and SHIFT + POT_4.
+    // SHIFT + MODE + POT_4 = attenuverter for SHIFT + POT_4 (PARAM_2 jack, 1 V/oct at full CW).
     pots_[static_cast<size_t>(Pot::Y)] = mk(HP::POT_1, L::NORMAL, POT_HALF, cc::STEREO, false, true);
     pots_[static_cast<size_t>(Pot::X)] = mk(HP::POT_2, L::NORMAL, POT_HALF, cc::FILTER);
+    pots_[static_cast<size_t>(Pot::EXTRA)] = mk(HP::POT_3, L::NORMAL, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::AMOUNT)] = mk(HP::POT_4, L::NORMAL, POT_HALF, cc::AMOUNT);
     pots_[static_cast<size_t>(Pot::TIME)] = mk(HP::POT_5, L::NORMAL, POT_HALF, cc::TIME, false, true);
     pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF / 2, cc::FEEDBACK);
     pots_[static_cast<size_t>(Pot::Y_MOD)] = mk(HP::POT_1, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::X_MOD)] = mk(HP::POT_2, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
-    pots_[static_cast<size_t>(Pot::EXTRA)] = mk(HP::POT_3, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
+    pots_[static_cast<size_t>(Pot::EXTRA_MOD)] = mk(HP::POT_3, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::AMOUNT_MOD)] = mk(HP::POT_4, L::MODE, POT_HALF, cc::AMOUNT_MOD, true);
     pots_[static_cast<size_t>(Pot::TIME_MOD)] = mk(HP::POT_5, L::MODE, POT_HALF, cc::TIME_MOD, true);
     pots_[static_cast<size_t>(Pot::FEEDBACK_MOD)] = mk(HP::POT_6, L::MODE, POT_HALF, cc::FEEDBACK_MOD, true);
     pots_[static_cast<size_t>(Pot::REVERB)] = mk(HP::POT_2, L::SHIFT, POT_MIN, FancyPot::NO_MIDI);
     pots_[static_cast<size_t>(Pot::PITCH)] = mk(HP::POT_4, L::SHIFT, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::DRY_WET)] = mk(HP::POT_6, L::SHIFT, POT_HALF, FancyPot::NO_MIDI);
-    pots_[static_cast<size_t>(Pot::EXTRA_MOD)] = mk(HP::POT_3, L::SHIFT_MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::PITCH_MOD)] = mk(HP::POT_4, L::SHIFT_MODE, POT_HALF, FancyPot::NO_MIDI, true);
     for (auto &pot : pots_)
         pot->Init(AUDIO_LOOP_RATE);
@@ -343,7 +343,7 @@ void AppKastleCrescent::UiLoop()
     // ---- Modulation: all 7 CV jacks are S&H-stepped on the Kastle clock (docs/UI.md §2) ----
     //   PITCH_1 (FREE)     -> POT_1 (Y)         x MODE + POT_1
     //   PITCH_2 (STEP)     -> POT_2 (X)         x MODE + POT_2
-    //   PARAM_1 (FEEDBACK) -> MODE + POT_3      x SHIFT + MODE + POT_3
+    //   PARAM_1 (FEEDBACK) -> POT_3 (EXTRA)     x MODE + POT_3
     //   PARAM_2 (LFO MOD)  -> SHIFT + POT_4     x SHIFT + MODE + POT_4 (1 V/oct at full CW)
     //   PARAM_3 (AMOUNT)   -> POT_4 (AMOUNT)    x MODE + POT_4
     //   MODE               -> POT_5 (TIME)      x MODE + POT_5
@@ -361,22 +361,12 @@ void AppKastleCrescent::UiLoop()
     }
     clock_trigger_ = false;
 
-    int32_t time = P(Pot::TIME)->GetValue();
-    time += apply_pot_mod_attenuvert(cv_time_, P(Pot::TIME_MOD)->GetValue());
-
-    int32_t feedback = P(Pot::FEEDBACK)->GetValue();
-    feedback += apply_pot_mod_attenuvert(cv_fb_, P(Pot::FEEDBACK_MOD)->GetValue());
-
-    int32_t amount = P(Pot::AMOUNT)->GetValue();
-    amount += apply_pot_mod_attenuvert(cv_amount_,
-                                       Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::AMOUNT_MOD)));
-
-    const int32_t x = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::X)) +
-                      apply_pot_mod_attenuvert(cv_x_, P(Pot::X_MOD)->GetValue());
-    const int32_t y = Kastle2::base.GetLfoMod().AdjustedPotValue(P(Pot::Y)) +
-                      apply_pot_mod_attenuvert(cv_y_, P(Pot::Y_MOD)->GetValue());
-    const int32_t extra = P(Pot::EXTRA)->GetValue() +
-                          apply_pot_mod_attenuvert(cv_extra_, P(Pot::EXTRA_MOD)->GetValue());
+    const int32_t time = P(Pot::TIME)->GetValue() + apply_pot_mod_attenuvert(cv_time_, P(Pot::TIME_MOD)->GetValue());
+    const int32_t feedback = P(Pot::FEEDBACK)->GetValue() + apply_pot_mod_attenuvert(cv_fb_, P(Pot::FEEDBACK_MOD)->GetValue());
+    const int32_t amount = P(Pot::AMOUNT)->GetValue() + apply_pot_mod_attenuvert(cv_amount_, P(Pot::AMOUNT_MOD)->GetValue());
+    const int32_t x = P(Pot::X)->GetValue() + apply_pot_mod_attenuvert(cv_x_, P(Pot::X_MOD)->GetValue());
+    const int32_t y = P(Pot::Y)->GetValue() + apply_pot_mod_attenuvert(cv_y_, P(Pot::Y_MOD)->GetValue());
+    const int32_t extra = P(Pot::EXTRA)->GetValue() + apply_pot_mod_attenuvert(cv_extra_, P(Pot::EXTRA_MOD)->GetValue());
 
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
     reverb_.SetAmount(pot01(P(Pot::REVERB)->GetValue())); // retried next loop if the audio thread hasn't consumed it

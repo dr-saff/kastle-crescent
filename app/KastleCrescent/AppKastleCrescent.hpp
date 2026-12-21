@@ -87,19 +87,19 @@ private:
     {
         Y,            // NORMAL P1: shape / stereo
         X,            // NORMAL P2: timbre / tone / texture
+        EXTRA,        // NORMAL P3: Beady RANDOM; Dryads/Tryads CYCLE; Tape Delay DRIVE
         AMOUNT,       // NORMAL P4
         TIME,         // NORMAL P5
         FEEDBACK,     // NORMAL P6
         Y_MOD,        // MODE P1: attenuverter for PITCH_1 (FREE) -> Y
         X_MOD,        // MODE P2: attenuverter for PITCH_2 (STEP) -> X
-        EXTRA,        // MODE P3: Beady RANDOM; Dryads/Tryads CYCLE; Tape Delay DRIVE
+        EXTRA_MOD,    // MODE P3: attenuverter for PARAM_1 (FEEDBACK) -> POT_3
         AMOUNT_MOD,   // MODE P4: attenuverter for PARAM_3 (AMOUNT) -> AMOUNT
         TIME_MOD,     // MODE P5: attenuverter for MODE -> TIME
         FEEDBACK_MOD, // MODE P6: attenuverter for RESET -> FEEDBACK
         REVERB,       // SHIFT P2
         PITCH,        // SHIFT P4: PITCH / TUNE / SPEED (+-24 st, noon detent): Beady, Cloudy, Ringy, Dryads, Tryads, Delay
         DRY_WET,      // SHIFT P6
-        EXTRA_MOD,    // SHIFT+MODE P3: attenuverter for PARAM_1 (FEEDBACK) -> MODE+POT_3
         PITCH_MOD,    // SHIFT+MODE P4: attenuverter for PARAM_2 (LFO MOD) -> SHIFT+POT_4 (1 V/oct at full CW)
         COUNT
     };
@@ -107,7 +107,7 @@ private:
     // All 7 CV jacks are S&H-stepped on the Kastle clock (~5 ms after each tick)
     static constexpr Hardware::AnalogInput CV_Y = Hardware::AnalogInput::PITCH_1;      // mid-left top (FREE) -> Y
     static constexpr Hardware::AnalogInput CV_X = Hardware::AnalogInput::PITCH_2;      // mid-left bottom (STEP) -> X
-    static constexpr Hardware::AnalogInput CV_EXTRA = Hardware::AnalogInput::PARAM_1;  // bottom-left top (FEEDBACK) -> MODE+P3
+    static constexpr Hardware::AnalogInput CV_EXTRA = Hardware::AnalogInput::PARAM_1;  // bottom-left top (FEEDBACK) -> POT_3
     static constexpr Hardware::AnalogInput CV_PITCH = Hardware::AnalogInput::PARAM_2;  // bottom-left bottom (LFO MOD) -> SHIFT+P4
     static constexpr Hardware::AnalogInput CV_AMOUNT = Hardware::AnalogInput::PARAM_3; // right top (AMOUNT) -> AMOUNT
     static constexpr Hardware::AnalogInput CV_TIME = Hardware::AnalogInput::MODE;      // right mid (MODE) -> TIME
