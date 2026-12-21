@@ -1,42 +1,54 @@
-# Kastle Crescent — UI decisions
+# Kastle Crescent — UI & User Reference (v1.0)
 
-Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **[P]** = proposal waiting for sign-off, **[Q]** = open question.
+This document describes the complete v1.0 interface of **Kastle Crescent** for **Bastl Kastle 2 / Citadel**, ported
+from **[Crescent](https://github.com/dr-saff/crescent)** (FM-1).
 
-## 1. Principles **[D]**
+## 1. Design Principles & UI Refocus
 
-1. **Keep FX Wizard's layout.** Everything that isn't effect-specific stays where FX Wizard has it: the LFO and
-   rungler, tempo/rhythm, input/output gain, the patch points.
-2. **Every effect uses the same 6 + 3 controls.** Up to six effect parameters (`POT_1`–`POT_6`: `Y`, `X`, `Z`/extra,
-   `AMOUNT`, `TIME`, `FEEDBACK`) on the NORMAL layer; the globals (`REVERB`, `PITCH / TUNE / SPEED`, `DRY/WET`) on SHIFT
-   next to the stock Kastle `INPUT GAIN`, `RHYTHM`, `OUTPUT GAIN` and `TEMPO`.
-   **All 7 CV jacks are read continuously** (stepped sources like the rungler stay stepped, while continuous sources
-   like the triangle LFO or 1 V/oct CV track smoothly): `PITCH_1` (`FREE`) → `POT_1 (Y)`, `PITCH_2` (`STEP`) →
-   `POT_2 (X)`, `PARAM_1` (`FEEDBACK`) → `POT_3`, `PARAM_2` (`LFO MOD`) → `SHIFT + POT_4` (`PITCH / TUNE / SPEED`,
-   1 V/oct at full CW), `PARAM_3` (`AMOUNT`) → `POT_4`, `MODE` → `POT_5`, `RESET` → `POT_6`. Their attenuverters sit
-   uniformly on `MODE + POT_1..6` and `SHIFT + MODE + POT_4`, all defaulting to noon (off). **[D]**
-3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
-   smoothly (modes, recording quality). Anything continuous goes on a knob.
-4. **No reverb effect.** A Clouds/Beads-style one-knob reverb follows every effect.
-5. Controls an effect can't fit get a good fixed default.
+Stock **FX Wizard** dedicates three of its six main knobs (`TIME MOD`, `FEEDBACK MOD`, `LFO MOD`) to front-panel
+modulation attenuverters, leaving only three knobs (`AMOUNT`, `TIME`, `FEEDBACK`) to shape the effect itself.
+Crescent's granular, modal, coupled physical-modelling, distortion, and varispeed tape engines need deeper hands-on
+control than three knobs can comfortably expose.
 
-## 2. Control map — summary tables
+Kastle Crescent therefore **refocuses the front panel around direct parameter control**, sacrificing instant
+one-handed modulation-depth tweaking on the top layer in exchange for twice as many live sound-shaping knobs:
 
-"Label" is the existing FX Wizard panel print.
+1. **Keep Kastle 2's stock infrastructure.** Everything that isn't effect-specific stays where FX Wizard has it: the
+   LFO and rungler, tempo/rhythm, swing, input/output gain, MIDI, settings, and patchbay layout.
+2. **All 6 main knobs (`NORMAL` layer) shape the effect.** Up to six effect parameters (`POT_1`–`POT_6`: `Y`, `X`, `Z`,
+   `AMOUNT`, `TIME`, `FEEDBACK`) sit directly on the `NORMAL` layer, following consistent cross-effect roles. The three
+   global effect controls (`REVERB`, `PITCH / TUNE / SPEED`, `DRY/WET`) sit on `SHIFT` next to stock Kastle
+   `INPUT GAIN`, `RHYTHM`, `OUTPUT GAIN`, and `TEMPO`.
+3. **Modulation moves to `MODE + POT` — still full-featured and continuous.** All **7 CV patchbay jacks** are read
+   continuously every UI tick (stepped sources like the rungler stay stepped; continuous sources like the triangle LFO
+   or 1 V/oct CV track smoothly). Their bipolar attenuverters live uniformly on `MODE + POT_1..6` and
+   `SHIFT + MODE + POT_4`, all defaulting to noon (off).
+4. **Colour = effect, shade = discrete variation.** Shades are used only for discrete modes or recording qualities that
+   don't morph smoothly; anything continuous goes on a knob.
+5. **Global reverb instead of a reverb slot.** A Clouds/Beads-style one-knob stereo reverb follows every effect on the
+   RP2040's second core.
+6. **Pickup mode & clean resets.** All performance knobs use pickup (catch) mode across layers, and booting or
+   switching effects resets all 6 effect knobs, `PITCH / TUNE / SPEED`, and all 7 CV mod amounts cleanly to noon.
 
-| Pot (label) | NORMAL | SHIFT | MODE (held) | SHIFT + MODE (held) |
+## 2. Control Map — Summary Tables
+
+"Label" refers to the stock FX Wizard panel print.
+
+| Pot (panel label) | NORMAL | SHIFT | MODE (held) | SHIFT + MODE (held) |
 |---|---|---|---|---|
-| POT_1 (TIME MOD) | **Y**: shape / stereo family | INPUT GAIN (stock) | **Y MOD** (`PITCH_1` / `FREE` jack) | — |
-| POT_2 (FEEDBACK MOD) | **X**: timbre / tone / texture family | **REVERB** (one knob) | **X MOD** (`PITCH_2` / `STEP` jack) | — |
-| POT_3 (LFO MOD) | **Z**: **RANDOM** (Beady) / **CYCLE** (Dryads, Tryads) / **DRIVE** (Tape Delay) | RHYTHM (stock) | **Z MOD** (`PARAM_1` / `FEEDBACK` jack) | — |
-| POT_4 (AMOUNT) | **AMOUNT**: effect parameter | **PITCH / TUNE / SPEED** (±24 st, noon detent) | **AMOUNT MOD** (`PARAM_3` / `AMOUNT` jack) | **PITCH MOD** (`PARAM_2` / `LFO MOD` jack, 1 V/oct @ CW) |
-| POT_5 (TIME) | **TIME**: effect parameter | OUTPUT GAIN (stock) | **TIME MOD** (`MODE` jack) | — |
-| POT_6 (FEEDBACK) | **FEEDBACK / DRIVE**: effect parameter | **DRY/WET** | **FEEDBACK MOD** (`RESET` jack) | — |
-| POT_7 (LFO) | LFO | TEMPO (stock) | SWING (stock) | — |
+| **POT_1** *(TIME MOD)* | **Y**: shape / stereo / body morph | INPUT GAIN *(stock)* | **Y MOD** (`PITCH_1` / `FREE` jack) | — |
+| **POT_2** *(FEEDBACK MOD)* | **X**: timbre / tone / texture | **REVERB** *(global one-knob)* | **X MOD** (`PITCH_2` / `STEP` jack) | — |
+| **POT_3** *(LFO MOD)* | **Z**: `RANDOM` (Beady) · `CYCLE` (Dryads, Tryads) · `DRIVE` (Tape Delay) | RHYTHM *(stock)* | **Z MOD** (`PARAM_1` / `FEEDBACK` jack) | — |
+| **POT_4** *(AMOUNT)* | **AMOUNT**: effect parameter | **PITCH / TUNE / SPEED** *(±24 st, noon detent)* | **AMOUNT MOD** (`PARAM_3` / `AMOUNT` jack) | **PITCH MOD** (`PARAM_2` / `LFO MOD` jack, 1 V/oct @ CW) |
+| **POT_5** *(TIME)* | **TIME**: effect parameter | OUTPUT GAIN *(stock)* | **TIME MOD** (`MODE` jack) | — |
+| **POT_6** *(FEEDBACK)* | **FEEDBACK / DRIVE**: effect parameter | **DRY / WET** | **FEEDBACK MOD** (`RESET` jack) | — |
+| **POT_7** *(LFO)* | LFO *(stock)* | TEMPO *(stock)* | SWING *(stock)* | — |
 
-**Naming rules [D]:** `POT_2 (X)` is consistently **timbre / tone / texture**; `POT_1 (Y)` is consistently **shape / stereo**;
-`POT_6 (FEEDBACK)` carries **FEEDBACK / DAMPING / DRIVE**; `SHIFT + POT_4` carries **PITCH / TUNE / SPEED** on every pitched/varispeed effect.
+**Cross-effect consistency:** `POT_1 (Y)` is always **shape / stereo / body**; `POT_2 (X)` is always
+**timbre / tone / texture**; `POT_6 (FEEDBACK)` carries **FEEDBACK / DAMPING / DRIVE**; `SHIFT + POT_4` carries
+**PITCH / TUNE / SPEED** on every pitched or varispeed effect.
 
-### Effect parameters & knob curves (knobs as rows, instruments as columns)
+### Effect Parameters & Knob Curves (knobs as rows, effects as columns)
 
 **Curves:** **U** = unipolar (CCW = min → CW = max). **B** = bipolar (noon = neutral, two sides do opposite/different
 things). **N** = two zones split at noon (each half has its own law). **Zones** = more than two regions along the
@@ -58,7 +70,7 @@ travel. **S** = stepped. Percentages are of knob travel.
 
 All 7 **MOD** knobs (`MODE + POT_1..6` and `SHIFT + MODE + POT_4`) are **B** attenuverters (noon ±3 % = off).
 
-### CV jacks (all 7 read continuously)
+### CV Jacks (all 7 read continuously)
 
 | Jack (FX Wizard label) | Hardware input | Target parameter | Mod amount (noon = off) |
 |---|---|---|---|
@@ -70,192 +82,156 @@ All 7 **MOD** knobs (`MODE + POT_1..6` and `SHIFT + MODE + POT_4`) are **B** att
 | Right mid (`MODE`) | `MODE` | **POT_5 (TIME)** | `MODE + POT_5` |
 | Right bottom (`RESET`) | `RESET` | **POT_6 (FEEDBACK)** | `MODE + POT_6` |
 
-### Attenuverters **[D]**
-- Noon = off (±3 % dead zone); clockwise = positive depth; counter-clockwise = inverted.
-- All 7 CV jacks are read continuously every UI loop (stepped sources like the rungler remain stepped; triangle LFO and 1 V/oct CV track smoothly).
-- **REVERB and DRY/WET have no attenuverter.** **[D]**
+### Attenuverters
+- **Noon = off** (±3 % dead zone) for all 7 CV attenuverters; clockwise = positive depth; counter-clockwise = inverted.
+- All 7 CV jacks are read continuously every UI tick (stepped sources like the rungler remain stepped; triangle LFO and
+  1 V/oct CV track smoothly).
+- `MODE` is `TIME`'s CV input (shades are switched from the panel only). `RESET` is `FEEDBACK`'s CV input (it does not
+  reset the LFO or clear buffers). `PARAM_2` (`LFO MOD`) is `PITCH / TUNE / SPEED`'s CV input (Base's internal LFO mod
+  is disabled).
+- `REVERB` and `DRY/WET` have no CV attenuverter.
 
-### REVERB (SHIFT+POT_2) **[D]**
-A one-knob Beads-style macro. 0 = bypassed (no CPU). Turning up first raises the send, then over the top half
-lengthens decay and diffusion. It sits after DRY/WET and is fed by both the dry and the wet signal.
-Implementation (`dsp/reverb.hpp`): a fixed-point port of the Clouds reverb (MIT), mixed additively (dry kept at
-about −1 dB at full send, wet added; Clouds' own crossfade halved and phase-cancelled the dry). Lower half: send
-0 → full, decay 0.5; upper half: decay 0.5 → 0.95 and denser diffusion. Its own 32 KB buffer. **It runs on the RP2040's second core** (otherwise idle), one audio block behind:
-the audio core hands it each block's mix and adds the wet signal it computed from the previous block (the tail is
-~1 ms late; the dry path isn't delayed), so the reverb costs the effects almost no CPU. The reverb core runs at half rate (22 kHz, one iteration per sample pair, [1 2 1]/4 decimation in, linear
-interpolation out) with Clouds' line lengths x 11/16, so the room matches Clouds at 32 kHz; the dry path stays at
-full rate.
+### Global REVERB (`SHIFT + POT_2`)
+A one-knob Clouds/Beads-style stereo reverb sitting after `DRY/WET` and fed by both the dry and wet signals. At 0 it is
+bypassed (no CPU). Turning up through the lower half raises the send (fixed 0.5 decay); the upper half lengthens decay
+from 0.5 to 0.95 and increases diffusion.
 
-## 3. Buttons
+Implemented in [`dsp/reverb.hpp`](../dsp/reverb.hpp) as a fixed-point port of the Mutable Instruments Clouds reverb
+(MIT), mixed additively so the dry signal is preserved. It runs on **RP2040 Core 1** at half rate (22 kHz with
+`[1 2 1]/4` decimation in, linear interpolation out, and 11/16 scaled delay lines to match Clouds at 32 kHz), one audio
+block behind (~1 ms tail latency, zero dry latency), using its own 32 KB buffer and adding virtually zero CPU load to
+Core 0.
 
-| Gesture | Action | Status |
-|---|---|---|
-| **MODE tap** (< 1.5 s, no pot touched) | **Next shade** | **[D]** |
-| **MODE held, tap SHIFT** | **Previous shade** (MODE pressed first) | **[D]** |
-| **SHIFT + MODE held 2 s**, no pot touched | **Next effect**. Each effect remembers its shade. | **[D]** |
-| …then **keep SHIFT held** (MODE released) and **press MODE** | **Next effect at each press** (quick cycling; tap tempo is ignored until SHIFT is released; SDK patch 0004) | **[D]** |
-| SHIFT held, tap MODE (SHIFT pressed first) | Tap tempo (unchanged) | [D] |
-| MODE + POT_1..6 | CV attenuverters for POT_1..6 (Y / X / Z / AMOUNT / TIME / FEEDBACK MOD). Touching a pot cancels the MODE-tap shade change. | [D] |
-| SHIFT + MODE + POT_4 | Attenuverter for SHIFT + POT_4 (`PARAM_2` jack, 1 V/oct @ CW). Touching a pot cancels the 2 s effect-change gesture. | [D] |
-| SHIFT + POT_2 / POT_4 / POT_6 | REVERB / PITCH-TUNE / DRY/WET (SHIFT + POT_1 / 3 / 5 / 7 = stock INPUT GAIN / RHYTHM / OUTPUT GAIN / TEMPO) | [D] |
-| MODE + POT_7 | SWING (unchanged) | [D] |
-| SHIFT + MODE held **5 s** | Base settings (moved from 2 s, which now changes the effect) | **[D]** |
-| SHIFT + MODE held 10 s | Clear memory (unchanged) | [D] |
-| MODE held alone | No action (Base MIDI learn only runs inside the SETTINGS layers, so no change was needed) | **[D]** |
+## 3. Buttons, Pickup Mode & Resets
 
-The **press order** tells "previous shade" (MODE first, then SHIFT) apart from tap tempo (SHIFT first,
-then MODE).
+| Gesture | Action |
+|---|---|
+| **MODE tap** (< 1.5 s, no pot touched) | **Next shade** |
+| **MODE held, tap SHIFT** | **Previous shade** (`MODE` pressed first) |
+| **SHIFT + MODE held 2 s**, no pot touched | **Next effect** (each effect remembers its shade, except Delay always starts on TAPE) |
+| …then **keep SHIFT held** (`MODE` released) and **press MODE** | **Next effect at each press** (quick cycling; tap tempo suppressed until `SHIFT` is released) |
+| **SHIFT held, tap MODE** (`SHIFT` pressed first) | Tap tempo *(stock)* |
+| **MODE + POT_1..6** | CV attenuverters for `POT_1..6` (touching a pot cancels the `MODE`-tap shade change) |
+| **SHIFT + MODE + POT_4** | CV attenuverter for `SHIFT + POT_4` (`PARAM_2` jack, 1 V/oct @ CW; touching a pot cancels effect change) |
+| **SHIFT + POT_2 / POT_4 / POT_6** | `REVERB` / `PITCH-TUNE-SPEED` / `DRY-WET` (`SHIFT + POT_1/3/5/7` = stock `INPUT GAIN` / `RHYTHM` / `OUTPUT GAIN` / `TEMPO`) |
+| **MODE + POT_7** | `SWING` *(stock)* |
+| **SHIFT + MODE held 5 s** | Kastle 2 Base settings & MIDI learn *(moved from 2 s)* |
+| **SHIFT + MODE held 10 s** | Clear EEPROM memory *(stock)* |
 
-Implementation notes (from the SDK source): FX Wizard's short-press window is `kModeShortPressUnder` = 1.5 s;
-Base enters settings at `kBaseTicksEnterSettings` = 2 s (MIDI learn lives inside SETTINGS). A
-**SHIFT+MODE pot layer doesn't exist** in Base (holding both stays in the SHIFT layer), so we need a small patch
-to `Base::LayersHandling` that adds a `SHIFT_MODE` layer and moves settings to 5 s ([patches/0001-shift-mode-layer.patch](../patches/0001-shift-mode-layer.patch)). That patch
-is kept as a patch file applied to the vendored SDK.
+The **press order** distinguishes "previous shade" (`MODE` first, then `SHIFT`) from tap tempo (`SHIFT` first, then
+`MODE`).
 
-**CV jacks [D]:** all 7 CV jacks are read continuously (stepped sources like the rungler stay stepped; triangle LFO
-and 1 V/oct CV track smoothly). `MODE` is TIME's CV input (shades are set from the panel only). `RESET` is FEEDBACK's
-CV input (SDK patch 0003 stops it resetting the LFO). `PARAM_2` (`LFO MOD`) is PITCH/TUNE/SPEED's CV input (SDK patch
-0005 disables Base `lfo_mod_`).
+**Knob pickup (catch) mode:** all knobs across `NORMAL`, `SHIFT`, `MODE`, and `SHIFT+MODE` (both effect parameters and
+stock Kastle controls) use **pickup mode** instead of jumping (SDK patch `0006`). After switching layers, booting,
+changing effects, loading from memory, or receiving MIDI CC, a knob holds its stored value until the physical pot
+reaches (within ~2 %) or crosses that value. `SETTINGS` layers keep direct selection.
 
-**Knob pickup (catch) mode [D]:** all knobs across `NORMAL`, `SHIFT`, `MODE`, and `SHIFT+MODE` (both effect
-parameters and stock Kastle controls like tempo, rhythm, LFO, and input/output gain) use **pickup mode** instead of
-jumping (SDK patch 0006). After switching layers, booting, changing effects, loading from memory, or receiving MIDI CC,
-turning a knob holds its stored value until the physical pot reaches (within ~2 %) or crosses that value. `SETTINGS`
-layers keep direct selection.
-
-**Reset to noon on boot and effect change [D]:** booting or switching effects (`SHIFT + MODE` 2 s) resets all 6 effect
+**Reset to noon on boot and effect change:** booting or switching effects (`SHIFT + MODE` 2 s) resets all 6 effect
 knobs (`POT_1..6`), `PITCH / TUNE / SPEED` (`SHIFT + POT_4`), and all 7 CV mod amounts (`MODE + POT_1..6`,
 `SHIFT + MODE + POT_4`) to **noon** (`POT_HALF`, mod = 0). Global `REVERB` (`SHIFT + POT_2`) and `DRY/WET`
 (`SHIFT + POT_6`) are preserved across effect changes.
 
-## 4. LEDs and colours
+## 4. LEDs & Colours
 
-Three WS2812 RGB LEDs. LED 1 = effect colour at the current shade; LED 2/3 keep FX Wizard's roles (LFO / tempo).
-About 4–5 shades per hue can be told apart, so for larger sets the hue is a family hint and **after every
-shade change LED 2/3 flash the shade number** (Base's `FlashNumber`, already used for MIDI channels). An effect
-change flashes all three LEDs in the new hue.
+Three WS2812 RGB LEDs. **LED 1** shows the effect colour at the current shade; **LED 2/3** keep FX Wizard's LFO and
+tempo roles. After every shade change, **LED 2/3 flash the shade number** (1-indexed, using Base's `FlashNumber`). An
+effect change flashes all three LEDs in the new effect's hue.
 
 | Effect | Hue | Shades |
 |---|---|---|
-| Beady | orange | 4 |
-| Cloudy | white | 6 |
-| Ringy | gold | 1 |
-| Dryads | green | 1 (BODY on POT_1) |
-| Tryads | turquoise | 1 (BODY on POT_1) |
-| Bark | brown (shown as dim amber/red-orange; hand-tuned against Beady) | 7 |
-| Sap | purple | 5 |
-| Delay | **red** | 2 |
+| **Beady** | orange | 4 (`COLD`, `SUNNY`, `TAPE`, `SCORCH`) |
+| **Cloudy** | white | 6 (`GRANULAR`, `STRETCH`, `LOOP DLY` × `HI-FI` / `LO-FI`) |
+| **Ringy** | gold | 1 (`MODAL`) |
+| **Dryads** | green | 1 (`BODY` morph on `POT_1`) |
+| **Tryads** | turquoise | 1 (`BODY` morph on `POT_1`) |
+| **Bark** | brown *(dim amber/red-orange)* | 7 (`S-CURVE`, `HARD`, `FOLD`, `TRI`, `SHRED`, `CRUSH`, `DRYAD`) |
+| **Delay** | red *(pure red / rose-red)* | 2 (`TAPE`, `PING PONG`) |
 
-Red (Delay) and brown (Bark) are close on WS2812s: Bark leans amber, Delay is pure red.
+**CPU overload indicator:** LED 2 flashes **red** for 250 ms if an audio block exceeds 90 % of its time budget or
+arrives late (an overrun).
 
-**CPU overload LED (diagnostic):** LED 2 flashes **red** for 250 ms whenever an audio block takes more than 90 %
-of its time budget or arrives late (an overrun, heard as a crackle).
-
-**Shade colours [D]:** all shades of an effect stay close to its main colour, even if neighbouring shades are
-hard to tell apart; the LED 2/3 number flash identifies the shade.
-
-## 5. Per-effect details
+## 5. Per-Effect Reference
 
 ### Beady — orange
 - **TIME (`POT_5`):** 0–85 % granular position (how far back); **85–100 % crossfades into tempo-synced delay mode**
   (8 steps: 1/8, 1/4, 3/8, 1/2, 3/4, 1, 1.5, 2 beats of the Kastle clock). Freeze in delay mode loops the last period.
-- **SIZE (`POT_4`):** independent Beads SIZE law (0–33 % reverse grains, 33–100 % forward grains 15 ms → ~1 s).
+- **SIZE (`POT_4`):** Beads-style SIZE law (0–33 % reverse grains, 33–100 % forward grains 15 ms → ~1 s).
 - **DENSITY (`POT_2`):** CCW = regular, CW = random, noon detent = **one grain per Kastle clock tick**. In delay mode:
   CCW = clock-division ratios, CW = L/R time spread.
-- **SHAPE (`POT_1`):** SQR → DECAY → BELL → SWELL (delay mode: tap envelope above ~12 %).
-- **RANDOM (`POT_3`):** bipolar attenurandomizer (noon = off, CW = scatter, CCW = sparse outliers; delay mode:
-  CCW = dark tone, CW = time/pitch drift).
+- **SHAPE (`POT_1`):** `SQR` → `DECAY` → `BELL` → `SWELL` (delay mode: tap envelope above ~12 %).
+- **RANDOM (`POT_3`):** bipolar attenurandomizer (noon = off, CW = scatter, CCW = sparse outliers; delay mode: CCW =
+  dark tone, CW = time/pitch drift).
 - **PITCH (`SHIFT + POT_4`):** ±24 st grain transposition (not applied in delay mode).
-- **Shades = recording quality:** COLD (44 kHz 16-bit), SUNNY (33 kHz 12-bit), TAPE (22 kHz 16-bit soft-clip),
-  SCORCH (22 kHz µ-law + wow/flutter). Changing shade clears the buffer (~25 ms of silence).
+- **Shades (recording quality):** `COLD` (44 kHz 16-bit), `SUNNY` (33 kHz 12-bit), `TAPE` (22 kHz 16-bit soft-clip),
+  `SCORCH` (22 kHz µ-law + wow/flutter). Changing shade clears the buffer (~25 ms of silence).
 
-### Cloudy — white (SPECTRAL deferred)
+### Cloudy — white
 | Shade | TIME (`POT_5`) | FEEDBACK (`POT_6`) | AMOUNT (`POT_4`) |
 |---|---|---|---|
-| GRANULAR | POSITION | DENSITY | SIZE |
-| STRETCH | POSITION | FEEDBACK | SIZE |
-| LOOP DLY | TIME | FEEDBACK | SIZE |
-- **Shades [D]:** each mode in HI-FI (16-bit) and LO-FI (8-bit µ-law, twice the buffer length): GRANULAR, GRANULAR LO-FI,
-  STRETCH, STRETCH LO-FI, LOOP DLY, LOOP DLY LO-FI. The LO-FI shade is the darker one.
-- X (`POT_2`) = TEXTURE, Y (`POT_1`) = STEREO spread. **PITCH = `SHIFT + POT_4`** (GRANULAR grains; STRETCH windows
-  read at the pitch ratio and are aligned over the pitched span; LOOP DLY has no pitch shifter). Dropped: SMEAR (fixed),
-  GRAIN RND (fixed low), Clouds' internal reverb.
-- **Implementation notes (M2, `dsp/cloudy.hpp`):**
-  - GRANULAR runs the Beady grain engine in Cloudy mode (as Crescent shares `fx_grain_*`), with a fixed 25 % grain
-    jitter, no feedback (FEEDBACK is DENSITY; noon = one grain per clock tick, as on Beady) and Y = pan spread.
-    Its LO-FI shade reuses Beady's SCORCH media (half-rate u-law, ~6 s, no wow/flutter).
-  - STRETCH / LOOP DLY LO-FI = Clouds-style 2:1 sample-hold into an 8-bit u-law buffer (2.98 s vs 1.49 s HI-FI).
-  - Y on STRETCH / LOOP DLY delays the right channel by up to 15 ms (squared law), since their output is mono.
-  - X: LP (resonance falls with FEEDBACK) ← flat at 0.375 → HP up to 0.75; the top quarter adds Clouds' stereo diffuser.
-  - LOOP DLY TIME uses Crescent's mirrored hybrid law (CCW half: 2 → 1/32 beat synced; CW half: 15 ms → max free);
-    the delay glides like tape. Frozen, TIME = loop start and SIZE = loop length (1 %–100 %, cubic).
-  - Changing shade or effect clears the buffer (~25 ms of silence).
+| **GRANULAR** | POSITION | DENSITY *(bipolar; noon = 1/clock)* | SIZE |
+| **STRETCH** | POSITION | FEEDBACK | SIZE |
+| **LOOP DLY** | TIME *(CCW synced, CW free)* | FEEDBACK | SIZE *(loop length when frozen)* |
 
-### Ringy — gold (MODAL only)
-`POT_5` = POSITION, `POT_6` = DAMPING, `POT_4` = STRUCTURE, `POT_2` = BRIGHTNESS, `POT_1` = **WIDTH** (0 = mono sum of
-odd+even modes, 1 = full odd → L / even → R stereo split), `SHIFT + POT_4` = **TUNE** (±24 st, plus `PARAM_2` CV at
-1 V/oct when `SHIFT + MODE + POT_4` is CW). TRIG = strum. Polyphony 1.
-- **Implementation notes (M4, `dsp/ringy.hpp`):** 16 modes (Rings: up to 64), partials kept below fs/4 so high notes
-  have fewer modes; Q capped at 20 000 (longest ring ~1 min).
+- **Shades:** each mode in **HI-FI** (16-bit) and **LO-FI** (8-bit µ-law, 2:1 sample-hold, twice the buffer length):
+  `GRANULAR`, `GRANULAR LO-FI`, `STRETCH`, `STRETCH LO-FI`, `LOOP DLY`, `LOOP DLY LO-FI`. The LO-FI shade is darker.
+- **TEXTURE (`POT_2`):** LP (resonance falls with FEEDBACK) ← flat at 37.5 % → HP up to 75 %; 75–100 % adds Clouds'
+  stereo diffuser (in GRANULAR, 0–75 % also shapes the grain envelope).
+- **STEREO (`POT_1`):** grain pan spread in GRANULAR; up to 15 ms right-channel Haas spread in STRETCH / LOOP DLY.
+- **PITCH (`SHIFT + POT_4`):** ±24 st in GRANULAR and STRETCH (unused in LOOP DLY).
+- **LOOP DLY TIME** uses Crescent's mirrored hybrid law (CCW half: 2 → 1/32 beat synced; CW half: 15 ms → max free),
+  gliding like tape. When frozen, `TIME` = loop start and `SIZE` = loop length (1–100 %, cubic).
 
-### Dryads — green / Tryads — turquoise (separate effects)
-- **No shades:** the body materials are on **`POT_1` (BODY)**, Crescent's continuous MORPH over Dryads' 15 pairs
-  and Tryads' 17 triples of WOOD/SKIN/METAL/REED/TWIN-T (modulatable by `PITCH_1` via `MODE + POT_1`).
-- `POT_5` = RATIO, `POT_6` = DRIVE, `POT_4` = COUPLE, `POT_2` = FILTER, `POT_1` = BODY, **`POT_3` = CYCLE**
-  (pluck → sustain → vactrol → chaos; modulatable by `PARAM_1` via `MODE + POT_3`).
-- Body A pitch = C3 + **TUNE (`SHIFT + POT_4`, ±24 st + `PARAM_2` CV)**. TRIG = kick (noise strike); gate held = sustain.
-- **Implementation notes (M5, `dsp/coupled.hpp`, one template for both):** Crescent's FX path, pure fixed-point integer
-  throughout the audio path (waveguides with Q16 fractional length, TWIN-T as a TPT SVF with Q23 states, integer
-  vactrol sag governors and ramps in RAM). TRIG edge = a ~12 ms noise strike into every body; gate held = CYCLE raised
-  to at least 0.9. The engines live in the shared pool (no extra RAM).
+### Ringy — gold (MODAL)
+- **POSITION (`POT_5`)**, **DAMPING (`POT_6`)**, **STRUCTURE (`POT_4`)**, **BRIGHTNESS (`POT_2`)**, **WIDTH (`POT_1`)**
+  (0 = mono sum of odd + even modes, 1 = full odd → L / even → R stereo split), **TUNE (`SHIFT + POT_4`, ±24 st + 1 V/oct
+  on `PARAM_2`)**.
+- 16 modal filters (partials kept below `fs/4`, Q capped at 20,000 for up to ~1 min decay). `TRIG IN` = internal strum.
+
+### Dryads — green / Tryads — turquoise
+- **No shades:** continuous **`BODY` morph (`POT_1`)** sweeps across Crescent's 15 body pairs (Dryads) or 17 body
+  triples (Tryads) of Wood, Skin, Metal, Reed, and Twin-T resonators (modulatable by `PITCH_1` via `MODE + POT_1`).
+- **RATIO (`POT_5`)**, **DRIVE (`POT_6`)**, **COUPLE (`POT_4`)**, **FILTER (`POT_2`)**, **CYCLE (`POT_3`)** (pluck →
+  sustain → vactrol sag → chaos; modulatable by `PARAM_1` via `MODE + POT_3`).
+- **TUNE (`SHIFT + POT_4`):** Body A pitch = C3 ± 24 st + `PARAM_2` CV (1 V/oct at full CW).
+- **`TRIG IN`:** rising edge injects a ~12 ms noise strike into all bodies; holding the gate sustains the cycle.
 
 ### Bark — brown
-Crescent's BARK = drive/crush modes + a ring mod page. **The ring mod is dropped.** All 7 drive modes become shades.
-- `POT_5` = RATE: sample-rate reducer before every mode, off from CCW to noon, then down to ~1.2 kHz at CW; on BITCRUSH
-  this is its native RATE.
-- `POT_6` = **DRIVE** (BITCRUSH: BITS). LEVEL is replaced by automatic gain compensation. Uses full Crescent drive
-  gains (S-CURVE 64×, HARD 90.5×, FOLD 36.8×, TRI 45.3×, SHRED 55.7×, DRYAD 90.5× with Tanh triode + direct fold).
-- `POT_4` = **BIAS** (FOLD on DRYAD).
-- `POT_2` = TONE (bipolar LP ← flat → HP). **[D]**
-- `POT_1` = SPREAD: amount of L/R opposing bias.
-- **Implementation notes (M6, `dsp/bark.hpp`):** pure-integer shapers and block-rate AGC (tanh LUT, fold, tri, shred,
-  quantiser, DRYAD triode+fold with input sag), 2x oversampled half-band FIR, DC blocker (~7 Hz).
-
-### Sap — purple
-| Shade | TIME | FEEDBACK | AMOUNT | X |
-|---|---|---|---|---|
-| LATEX | CENTER | SELF-PM | X-FM | DAMP |
-| WOUND | RATE | RESO | GHOST | CENTER |
-| CONE | FREQ | BIAS | INDEX | WAVE |
-| SLICE | DRIFT | STARVE | CHAOS | SPUTTER |
-| BURL | SPIN | VORTEX | MORPH | WHIP |
-Rule: TIME = the rate-like control, FEEDBACK = resonance/self-interaction, AMOUNT = depth, X = the remaining
-4th knob. Y = WIDTH for all shades.
+Seven drive/crush modes from Crescent (the ring-mod page is omitted), each with 2× oversampled half-band FIR, DC
+blocker, and block-rate automatic gain compensation:
+- **Shades:** `S-CURVE` (64×), `HARD` (90.5×), `FOLD` (36.8×), `TRI` (45.3×), `SHRED` (55.7×), `CRUSH` (bitcrusher),
+  `DRYAD` (90.5× Tanh triode + direct fold with input rail sag).
+- **RATE (`POT_5`):** sample-rate reducer before every mode — off from CCW to noon, down to ~1.2 kHz at CW.
+- **DRIVE / BITS (`POT_6`):** drive gain (bit depth on `CRUSH`).
+- **BIAS / FOLD (`POT_4`):** DC bias before the shaper (fold depth on `DRYAD`).
+- **TONE (`POT_2`):** bipolar LP ← 45–55 % flat → HP.
+- **SPREAD (`POT_1`):** amount of opposing L/R bias for stereo asymmetry.
 
 ### Delay — red
-| Shade | TIME | FEEDBACK | AMOUNT | X | Y | POT_3 (Z) |
+| Shade | TIME (`POT_5`) | FEEDBACK (`POT_6`) | AMOUNT (`POT_4`) | X (`POT_2`) | Y (`POT_1`) | Z (`POT_3`) |
 |---|---|---|---|---|---|---|
-| TAPE *(default)* | TIME | FEEDBACK (0–110 %) | WEAR | TONE | WIDTH | DRIVE (0 → +22 dB) |
-| PING PONG | TIME | FEEDBACK | SKEW (bipolar L/R time offset, noon = symmetric) **[D]** | TONE | WIDTH | — |
-- TIME uses Crescent's mirrored hybrid law: tempo-synced divisions on the left of noon, free time on the right.
-- **`SHIFT + POT_4` = SPEED** (±24 st, noon detent = `1×`, `0.25×`–`4×` true varispeed motor speed; tracks `PARAM_2` CV at 1 V/oct). Slow speeds stretch the buffer up to 4 s with darker low-ips fidelity and slower wow/flutter; moving speed repitches echoes in real time; when frozen (`TRIG IN`), plays the lossless loop chromatically at 1 V/oct.
-- **Implementation notes (`dsp/delay.hpp`):** pure 32-bit fixed-point in the shared 128 KB pool. TAPE uses the full 64 Ki-sample mono ring (up to 1 s at 1×) with slewed time, fractional varispeed transport, independent `DRIVE` (`POT_3`, 1×–12× preamp/bias saturation) and `WEAR` (`POT_4`, wow/flutter, oxide grit, gated hiss/crackle/dropouts, HF erosion), 2-pole LP + 1-pole HP tone stack, and M/S WIDTH spread. PING PONG splits the pool into two 32 Ki-sample lines (0.74 s/side at 1×) with cross-feedback, DC blocker, loop LP, and bipolar SKEW (CCW shortens L down to 0.5×, CW shortens R down to 0.5×). TRIG IN freezes into a lossless varispeed infinite repeat (input muted); changing shade clears incrementally (~35 ms).
+| **TAPE** *(default)* | TIME *(CCW synced, CW free 25 ms–1 s)* | FEEDBACK *(0–110 % soft-sat)* | WEAR *(wow/flutter, grit, hiss, dropouts)* | TONE *(LP → warm → airy HP)* | WIDTH *(mono → M/S stereo)* | DRIVE *(0 → +22 dB preamp/bias sat)* |
+| **PING PONG** | TIME *(CCW synced, CW free 10 ms–0.74 s)* | FEEDBACK *(0–99 %)* | SKEW *(bipolar L/R offset, noon = sym)* | TONE *(loop LP)* | WIDTH *(mono → full bounce)* | — |
 
-## 6. Trigger input (TRIG IN)
-The trigger input's default meaning is **freeze** (gate high = frozen). Some effects have no buffer to freeze, so they get the closest equivalent:
-- **Freeze** (Beady, Cloudy): stop writing to the buffer; grains keep playing from the frozen audio.
-- **Freeze on Delay** = infinite repeat: feedback is locked at 100 % with no loss and the input is muted. Lift the gate and the
-  repeats decay normally again.
-- **Strum** (Ringy): a trigger *plucks* the resonator. Rings excites its modes with an internal impulse, so
-  it rings at its pitch (TUNE + the PITCH jacks) even without input audio (like Rings' STRUM jack).
-- **Cycle burst** (Dryads/Tryads): kicks the vactrol feedback cycle; holding the gate sustains it.
-- **Hold** (Sap): freezes the internal modulators (LFO phase / chaos state), so the sweep stops where it is.
-- **RESET jack = FEEDBACK CV [D, revamp]:** it no longer clears buffers, damps resonators or resets the LFO.
-- Bark: TRIG is unused (nothing to freeze). **[D]**
+- **SPEED (`SHIFT + POT_4`):** ±24 st (`0.25×`–`4×` true varispeed transport, noon detent = `1×`, 1 V/oct on `PARAM_2`).
+  Slow speeds stretch the buffer up to 4 s with darker low-ips fidelity and slower wow/flutter; moving speed repitches
+  echoes in real time; when frozen (`TRIG IN`), plays the lossless loop chromatically at 1 V/oct.
 
-## 7. Persistence
-Effect, shade per effect, and pot catch-up in the 256-byte EEPROM via FX Wizard's save logic; MIDI CCs follow
-FX Wizard's `cc.hpp`, plus CCs for shade, X, Y, REVERB and DRY/WET. **[P]**
+## 6. Trigger Input (`TRIG IN`)
 
-## 8. Open questions
-None for the UI. Next step: M0 skeleton (see PORTING.md).
+- **Beady, Cloudy:** **Freeze** (gate high stops buffer recording; grains/loop keep playing from frozen audio).
+- **Delay:** **Lossless freeze** (feedback locked at 100 % with no loss, input muted, varispeed playable at 1 V/oct).
+- **Ringy:** **Strum** (excites the modal bank with an internal impulse, even with no audio input).
+- **Dryads, Tryads:** **Kick / sustain** (rising edge strikes all bodies; holding the gate sustains the vactrol cycle).
+- **Bark:** unused.
+
+## 7. Persistence & MIDI
+
+- The active effect and per-effect shades are saved to Kastle 2's EEPROM (`Delay` always starts on `TAPE`).
+- Stock Kastle 2 Base MIDI learn (`SHIFT + MODE` held 5 s) and CC mappings (`AMOUNT`, `TIME`, `FEEDBACK`, `STEREO`,
+  `FILTER`, `AMOUNT_MOD`, `TIME_MOD`, `FEEDBACK_MOD`) are active; receiving MIDI CC disarms pickup on that pot until the
+  physical knob crosses the MIDI value.
+
+## 8. Deferred from v1.0
+
+- **Cloudy Spectral** (phase vocoder) and **Sap** (from Crescent FM-1) are not included in v1.0 and remain candidates
+  for future releases.
