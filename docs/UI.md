@@ -9,11 +9,11 @@ Status: **design draft v0.4** (all UI questions resolved). **[D]** = decided, **
 2. **Every effect uses the same 6 + 3 controls.** Up to six effect parameters (`POT_1`–`POT_6`: `Y`, `X`, `Z`/extra,
    `AMOUNT`, `TIME`, `FEEDBACK`) on the NORMAL layer; the globals (`REVERB`, `PITCH / TUNE / SPEED`, `DRY/WET`) on SHIFT
    next to the stock Kastle `INPUT GAIN`, `RHYTHM`, `OUTPUT GAIN` and `TEMPO`.
-   **All 7 CV jacks are S&H-stepped on the Kastle clock** (~5 ms after each clock tick, same timing as FX Wizard's
-   `STEP`): `PITCH_1` (`FREE`) → `POT_1 (Y)`, `PITCH_2` (`STEP`) → `POT_2 (X)`, `PARAM_1` (`FEEDBACK`) → `POT_3`,
-   `PARAM_2` (`LFO MOD`) → `SHIFT + POT_4` (`PITCH / TUNE / SPEED`, 1 V/oct at full CW), `PARAM_3` (`AMOUNT`) → `POT_4`,
-   `MODE` → `POT_5`, `RESET` → `POT_6`. Their attenuverters sit uniformly on `MODE + POT_1..6` and `SHIFT + MODE + POT_4`,
-   all defaulting to noon (off). **[D]**
+   **All 7 CV jacks are read continuously** (stepped sources like the rungler stay stepped, while continuous sources
+   like the triangle LFO or 1 V/oct CV track smoothly): `PITCH_1` (`FREE`) → `POT_1 (Y)`, `PITCH_2` (`STEP`) →
+   `POT_2 (X)`, `PARAM_1` (`FEEDBACK`) → `POT_3`, `PARAM_2` (`LFO MOD`) → `SHIFT + POT_4` (`PITCH / TUNE / SPEED`,
+   1 V/oct at full CW), `PARAM_3` (`AMOUNT`) → `POT_4`, `MODE` → `POT_5`, `RESET` → `POT_6`. Their attenuverters sit
+   uniformly on `MODE + POT_1..6` and `SHIFT + MODE + POT_4`, all defaulting to noon (off). **[D]**
 3. **Colour = effect, shade = a *discrete* variation.** Shades are used only for things that don't morph
    smoothly (modes, recording quality). Anything continuous goes on a knob.
 4. **No reverb effect.** A Clouds/Beads-style one-knob reverb follows every effect.
@@ -58,7 +58,7 @@ travel. **S** = stepped. Percentages are of knob travel.
 
 All 7 **MOD** knobs (`MODE + POT_1..6` and `SHIFT + MODE + POT_4`) are **B** attenuverters (noon ±3 % = off).
 
-### CV jacks (all 7 S&H-stepped on the Kastle clock)
+### CV jacks (all 7 read continuously)
 
 | Jack (FX Wizard label) | Hardware input | Target parameter | Mod amount (noon = off) |
 |---|---|---|---|
@@ -72,7 +72,7 @@ All 7 **MOD** knobs (`MODE + POT_1..6` and `SHIFT + MODE + POT_4`) are **B** att
 
 ### Attenuverters **[D]**
 - Noon = off (±3 % dead zone); clockwise = positive depth; counter-clockwise = inverted.
-- All 7 CV jacks are S&H-stepped on the Kastle clock (~5 ms after each tick).
+- All 7 CV jacks are read continuously every UI loop (stepped sources like the rungler remain stepped; triangle LFO and 1 V/oct CV track smoothly).
 - **REVERB and DRY/WET have no attenuverter.** **[D]**
 
 ### REVERB (SHIFT+POT_2) **[D]**
@@ -112,9 +112,10 @@ Base enters settings at `kBaseTicksEnterSettings` = 2 s (MIDI learn lives inside
 to `Base::LayersHandling` that adds a `SHIFT_MODE` layer and moves settings to 5 s ([patches/0001-shift-mode-layer.patch](../patches/0001-shift-mode-layer.patch)). That patch
 is kept as a patch file applied to the vendored SDK.
 
-**CV jacks [D]:** all 7 CV jacks are S&H-stepped on the Kastle clock (~5 ms after each tick). `MODE` is TIME's CV
-input (shades are set from the panel only). `RESET` is FEEDBACK's CV input (SDK patch 0003 stops it resetting the
-LFO). `PARAM_2` (`LFO MOD`) is PITCH/TUNE's CV input (SDK patch 0005 disconnects it from `lfo_mod_`).
+**CV jacks [D]:** all 7 CV jacks are read continuously (stepped sources like the rungler stay stepped; triangle LFO
+and 1 V/oct CV track smoothly). `MODE` is TIME's CV input (shades are set from the panel only). `RESET` is FEEDBACK's
+CV input (SDK patch 0003 stops it resetting the LFO). `PARAM_2` (`LFO MOD`) is PITCH/TUNE/SPEED's CV input (SDK patch
+0005 disables Base `lfo_mod_`).
 
 **Knob pickup (catch) mode [D]:** all knobs across `NORMAL`, `SHIFT`, `MODE`, and `SHIFT+MODE` (both effect
 parameters and stock Kastle controls like tempo, rhythm, LFO, and input/output gain) use **pickup mode** instead of

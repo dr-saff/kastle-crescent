@@ -112,8 +112,6 @@ FASTCODE void AppKastleCrescent::AudioLoop(q15_t *input, q15_t *output, size_t s
     const bool clock = Kastle2::base.GetClock().IsNowTrigger();
     if (clock)
         clock_trigger_ = true;
-    if (Kastle2::base.GetClock().GetCurrentTicks() == 6) // ~5 ms after the clock: S&H of PITCH_2
-        time_sh_trigger_ = true;
     const bool reset = false;  // the RESET jack is FEEDBACK's CV input (docs/UI.md §2); RESET actions are unused
     const bool trig = Kastle2::hw.GetTriggerIn();
     const bool trig_edge = trig_detect_.Process(trig);
@@ -340,7 +338,7 @@ void AppKastleCrescent::UiLoop()
 
     shade_ = shades_[static_cast<size_t>(effect_)];  // (the MODE jack no longer offsets the shade)
 
-    // ---- Modulation: all 7 CV jacks are S&H-stepped on the Kastle clock (docs/UI.md §2) ----
+    // ---- Modulation: all 7 CV jacks are read continuously every UI loop (docs/UI.md §2) ----
     //   PITCH_1 (FREE)     -> POT_1 (Y)         x MODE + POT_1
     //   PITCH_2 (STEP)     -> POT_2 (X)         x MODE + POT_2
     //   PARAM_1 (FEEDBACK) -> POT_3 (EXTRA)     x MODE + POT_3
@@ -348,34 +346,30 @@ void AppKastleCrescent::UiLoop()
     //   PARAM_3 (AMOUNT)   -> POT_4 (AMOUNT)    x MODE + POT_4
     //   MODE               -> POT_5 (TIME)      x MODE + POT_5
     //   RESET              -> POT_6 (FEEDBACK)  x MODE + POT_6
-    if (time_sh_trigger_)
-    {
-        time_sh_trigger_ = false;
-        cv_y_ = Kastle2::hw.GetAnalogValue(CV_Y);
-        cv_x_ = Kastle2::hw.GetAnalogValue(CV_X);
-        cv_extra_ = Kastle2::hw.GetAnalogValue(CV_EXTRA);
-        cv_pitch_ = Kastle2::hw.GetAnalogValue(CV_PITCH);
-        cv_amount_ = Kastle2::hw.GetAnalogValue(CV_AMOUNT);
-        cv_time_ = Kastle2::hw.GetAnalogValue(CV_TIME);
-        cv_fb_ = Kastle2::hw.GetAnalogValue(CV_FB);
-    }
+    const int32_t cv_y = Kastle2::hw.GetAnalogValue(CV_Y);
+    const int32_t cv_x = Kastle2::hw.GetAnalogValue(CV_X);
+    const int32_t cv_extra = Kastle2::hw.GetAnalogValue(CV_EXTRA);
+    const int32_t cv_pitch = Kastle2::hw.GetAnalogValue(CV_PITCH);
+    const int32_t cv_amount = Kastle2::hw.GetAnalogValue(CV_AMOUNT);
+    const int32_t cv_time = Kastle2::hw.GetAnalogValue(CV_TIME);
+    const int32_t cv_fb = Kastle2::hw.GetAnalogValue(CV_FB);
     clock_trigger_ = false;
 
-    const int32_t time = P(Pot::TIME)->GetValue() + apply_pot_mod_attenuvert(cv_time_, P(Pot::TIME_MOD)->GetValue());
-    const int32_t feedback = P(Pot::FEEDBACK)->GetValue() + apply_pot_mod_attenuvert(cv_fb_, P(Pot::FEEDBACK_MOD)->GetValue());
-    const int32_t amount = P(Pot::AMOUNT)->GetValue() + apply_pot_mod_attenuvert(cv_amount_, P(Pot::AMOUNT_MOD)->GetValue());
-    const int32_t x = P(Pot::X)->GetValue() + apply_pot_mod_attenuvert(cv_x_, P(Pot::X_MOD)->GetValue());
-    const int32_t y = P(Pot::Y)->GetValue() + apply_pot_mod_attenuvert(cv_y_, P(Pot::Y_MOD)->GetValue());
-    const int32_t extra = P(Pot::EXTRA)->GetValue() + apply_pot_mod_attenuvert(cv_extra_, P(Pot::EXTRA_MOD)->GetValue());
+    const int32_t time = P(Pot::TIME)->GetValue() + apply_pot_mod_attenuvert(cv_time, P(Pot::TIME_MOD)->GetValue());
+    const int32_t feedback = P(Pot::FEEDBACK)->GetValue() + apply_pot_mod_attenuvert(cv_fb, P(Pot::FEEDBACK_MOD)->GetValue());
+    const int32_t amount = P(Pot::AMOUNT)->GetValue() + apply_pot_mod_attenuvert(cv_amount, P(Pot::AMOUNT_MOD)->GetValue());
+    const int32_t x = P(Pot::X)->GetValue() + apply_pot_mod_attenuvert(cv_x, P(Pot::X_MOD)->GetValue());
+    const int32_t y = P(Pot::Y)->GetValue() + apply_pot_mod_attenuvert(cv_y, P(Pot::Y_MOD)->GetValue());
+    const int32_t extra = P(Pot::EXTRA)->GetValue() + apply_pot_mod_attenuvert(cv_extra, P(Pot::EXTRA_MOD)->GetValue());
 
     dry_wet_q15_ = (constrain(P(Pot::DRY_WET)->GetValue(), POT_MIN, POT_MAX) * 32767) / POT_MAX;
     reverb_.SetAmount(pot01(P(Pot::REVERB)->GetValue())); // retried next loop if the audio thread hasn't consumed it
 
     // ---- Effect controls (dropped if the audio thread hasn't consumed the previous update: retried next loop) ----
     const float beat_s = static_cast<float>(Kastle2::base.GetClock().GetTargetTicks()) / AUDIO_LOOP_RATE;
-    // SHIFT + POT_4: PITCH / TUNE (+-24 st with noon detent) + PARAM_2 CV (1 V/oct at full CW on SHIFT+MODE+POT_4)
+    // SHIFT + POT_4: PITCH / TUNE / SPEED (+-24 st with noon detent) + PARAM_2 CV (1 V/oct at full CW on SHIFT+MODE+POT_4)
     const float pitch_cv_st = 12.0f *
-                              static_cast<float>(apply_pot_mod_attenuvert(cv_pitch_, P(Pot::PITCH_MOD)->GetValue())) /
+                              static_cast<float>(apply_pot_mod_attenuvert(cv_pitch, P(Pot::PITCH_MOD)->GetValue())) /
                               static_cast<float>(ADC_1V);
     const float pitch_st = kc::ringy_detail::TuneSemitones(pot01(P(Pot::PITCH)->GetValue())) + pitch_cv_st;
     const float note = 48.0f + pitch_st;  // C3 + TUNE + CV

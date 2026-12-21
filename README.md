@@ -26,7 +26,7 @@ Custom firmware for **Bastl Kastle 2 / Citadel** with a curated set of effects f
 Every effect puts up to 6 core parameters on the NORMAL layer (`POT_1` = shape/stereo, `POT_2` = timbre/tone/texture,
 `POT_3` = `RANDOM` / `CYCLE` / Tape `DRIVE`, `POT_4` = AMOUNT, `POT_5` = TIME, `POT_6` = FEEDBACK/DRIVE).
 `SHIFT + POT_2` = **global one-knob reverb**, `SHIFT + POT_4` = **PITCH / TUNE / SPEED**, `SHIFT + POT_6` = **DRY/WET**.
-All 7 CV jacks are S&H-stepped on the Kastle clock with attenuverters on `MODE + POT_1..6` and `SHIFT + MODE + POT_4`.
+All 7 CV jacks are read continuously with attenuverters on `MODE + POT_1..6` and `SHIFT + MODE + POT_4`.
 All knobs use **pickup (catch) mode** across performance layers.
 MODE / MODE→SHIFT step shades forwards/backwards; holding SHIFT+MODE for 2 s changes the effect (keep SHIFT held and
 press MODE to keep cycling). LFO, rungler, tempo/rhythm and input/output gain work as in FX Wizard.

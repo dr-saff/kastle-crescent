@@ -104,7 +104,7 @@ private:
         COUNT
     };
 
-    // All 7 CV jacks are S&H-stepped on the Kastle clock (~5 ms after each tick)
+    // All 7 CV jacks are read continuously every UI loop (stepped sources like rungler stay stepped; triangle LFO / 1 V/oct track smoothly)
     static constexpr Hardware::AnalogInput CV_Y = Hardware::AnalogInput::PITCH_1;      // mid-left top (FREE) -> Y
     static constexpr Hardware::AnalogInput CV_X = Hardware::AnalogInput::PITCH_2;      // mid-left bottom (STEP) -> X
     static constexpr Hardware::AnalogInput CV_EXTRA = Hardware::AnalogInput::PARAM_1;  // bottom-left top (FEEDBACK) -> POT_3
@@ -170,7 +170,6 @@ private:
     volatile bool faded_out_ = false;      ///< audio -> UI: wet is silent
     static constexpr int32_t kWetFadeStep = 32767 / 96; ///< ~2.2 ms fade
     volatile bool clock_trigger_ = false;
-    volatile bool time_sh_trigger_ = false;
     volatile bool reset_trigger_ = false;
     volatile bool freeze_gate_ = false;
     EdgeDetector reset_detect_ = EdgeDetector(EdgeDetector::Type::RISING);
@@ -180,8 +179,6 @@ private:
     Effect effect_ = Effect::BEADY;
     std::array<uint8_t, static_cast<size_t>(Effect::COUNT)> shades_{};
     uint8_t shade_ = 0;       ///< effective shade
-    // Stepped (S&H on clock) CV values for all 7 patchbay CV jacks
-    int32_t cv_y_ = 0, cv_x_ = 0, cv_extra_ = 0, cv_pitch_ = 0, cv_amount_ = 0, cv_time_ = 0, cv_fb_ = 0;
     Hardware::Layer prev_layer_ = Hardware::Layer::NORMAL;
     bool tap_armed_ = false;
     uint32_t tap_t0_ = 0;
