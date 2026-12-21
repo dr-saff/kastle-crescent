@@ -50,7 +50,7 @@ void AppKastleCrescent::Init()
     pots_[static_cast<size_t>(Pot::EXTRA)] = mk(HP::POT_3, L::NORMAL, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::AMOUNT)] = mk(HP::POT_4, L::NORMAL, POT_HALF, cc::AMOUNT);
     pots_[static_cast<size_t>(Pot::TIME)] = mk(HP::POT_5, L::NORMAL, POT_HALF, cc::TIME, false, true);
-    pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF / 2, cc::FEEDBACK);
+    pots_[static_cast<size_t>(Pot::FEEDBACK)] = mk(HP::POT_6, L::NORMAL, POT_HALF, cc::FEEDBACK);
     pots_[static_cast<size_t>(Pot::Y_MOD)] = mk(HP::POT_1, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::X_MOD)] = mk(HP::POT_2, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
     pots_[static_cast<size_t>(Pot::EXTRA_MOD)] = mk(HP::POT_3, L::MODE, POT_HALF, FancyPot::NO_MIDI, true);
@@ -513,12 +513,24 @@ void AppKastleCrescent::StartEffect(Effect e)
     fade_out_req_ = false; // the wet signal fades back in
 }
 
+void AppKastleCrescent::ResetEffectPots()
+{
+    static constexpr Pot kResetPots[] = {
+        Pot::Y, Pot::X, Pot::EXTRA, Pot::AMOUNT, Pot::TIME, Pot::FEEDBACK,
+        Pot::Y_MOD, Pot::X_MOD, Pot::EXTRA_MOD, Pot::AMOUNT_MOD, Pot::TIME_MOD, Pot::FEEDBACK_MOD,
+        Pot::PITCH, Pot::PITCH_MOD,
+    };
+    for (Pot p : kResetPots)
+        P(p)->ForceValue(POT_HALF);
+}
+
 void AppKastleCrescent::NextEffect()
 {
     effect_ = static_cast<Effect>((static_cast<uint8_t>(effect_) + 1) % static_cast<uint8_t>(Effect::COUNT));
     if (effect_ == Effect::DELAY)
         shades_[static_cast<size_t>(Effect::DELAY)] = kc::Delay::TAPE;
     shade_ = shades_[static_cast<size_t>(effect_)];
+    ResetEffectPots();
     StartEffect(effect_);
     Kastle2::memory.QueueUpdate8(kMemEffect, static_cast<uint8_t>(effect_));
     flash_count_ = 0;

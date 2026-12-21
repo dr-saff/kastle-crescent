@@ -125,6 +125,7 @@ private:
 
     void SelectShade(uint8_t shade);
     void NextEffect();
+    void ResetEffectPots(); ///< reset all 6 effect knobs, PITCH, and all 7 CV mod amounts to noon (POT_HALF)
     void StartEffect(Effect e); ///< UI thread: (re)initialises the effect's engine on the shared pool
     /// Audio thread, Dryads/Tryads: TRIG edge = kick (noise strike), RESET = silence the bodies.
     template <class E>

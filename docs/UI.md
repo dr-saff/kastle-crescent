@@ -119,9 +119,14 @@ CV input (SDK patch 0003 stops it resetting the LFO). `PARAM_2` (`LFO MOD`) is P
 
 **Knob pickup (catch) mode [D]:** all knobs across `NORMAL`, `SHIFT`, `MODE`, and `SHIFT+MODE` (both effect
 parameters and stock Kastle controls like tempo, rhythm, LFO, and input/output gain) use **pickup mode** instead of
-jumping (SDK patch 0006). After switching layers, booting, loading from memory, or receiving MIDI CC, turning a knob
-holds its stored value until the physical pot reaches (within ~2 %) or crosses that value. `SETTINGS` layers keep
-direct selection.
+jumping (SDK patch 0006). After switching layers, booting, changing effects, loading from memory, or receiving MIDI CC,
+turning a knob holds its stored value until the physical pot reaches (within ~2 %) or crosses that value. `SETTINGS`
+layers keep direct selection.
+
+**Reset to noon on boot and effect change [D]:** booting or switching effects (`SHIFT + MODE` 2 s) resets all 6 effect
+knobs (`POT_1..6`), `PITCH / TUNE / SPEED` (`SHIFT + POT_4`), and all 7 CV mod amounts (`MODE + POT_1..6`,
+`SHIFT + MODE + POT_4`) to **noon** (`POT_HALF`, mod = 0). Global `REVERB` (`SHIFT + POT_2`) and `DRY/WET`
+(`SHIFT + POT_6`) are preserved across effect changes.
 
 ## 4. LEDs and colours
 
