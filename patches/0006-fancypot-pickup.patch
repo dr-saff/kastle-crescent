@@ -1,0 +1,153 @@
+diff -ruN a/code/src/common/controls/FancyPot.cpp b/code/src/common/controls/FancyPot.cpp
+--- a/code/src/common/controls/FancyPot.cpp	2026-12-18 00:37:32.805358764 +0000
++++ b/code/src/common/controls/FancyPot.cpp	2026-12-21 00:14:43.143661029 +0000
+@@ -89,6 +89,30 @@
+     int32_t read_value = 0;
+     size_t layer_time_now = Kastle2::base.GetLayerTimer();
+ 
++    // Pickup (catch) mode: disarm on leaving layer; on entering, seed from physical pot
++    const bool use_pickup = UsesPickup();
++    if (use_pickup)
++    {
++        if (Kastle2::hw.GetLayer() != config_.layer)
++        {
++            caught_ = false;
++            pickup_prev_raw_ = INT32_MAX;
++        }
++        else if (!caught_ && pickup_prev_raw_ == INT32_MAX)
++        {
++            int32_t raw0 = Kastle2::hw.GetRawPotValue(config_.pot);
++            if (config_.deadzone)
++            {
++                raw0 = curve_map(raw0, kMapDeadzone);
++            }
++            pickup_prev_raw_ = raw0;
++            if (diff(raw0, GetValue()) <= PICKUP_WINDOW)
++            {
++                caught_ = true;
++            }
++        }
++    }
++
+     // Read internal pot value (even if we use MIDI we need to read the pot value for re-activating, change detection etc.)
+     if (layer_time_now > GetLayerTime() &&
+         Kastle2::hw.ReadPot(&read_value, config_.pot, config_.layer))
+@@ -97,6 +121,27 @@
+         {
+             read_value = curve_map(read_value, kMapDeadzone);
+         }
++        bool pickup_blocked = false;
++        if (use_pickup && !caught_)
++        {
++            const int32_t target = GetValue();
++            const bool near = diff(read_value, target) <= PICKUP_WINDOW;
++            const bool crossed = (pickup_prev_raw_ != INT32_MAX) &&
++                                 ((pickup_prev_raw_ < target && read_value >= target) ||
++                                  (pickup_prev_raw_ > target && read_value <= target));
++            pickup_prev_raw_ = read_value;
++            if (near || crossed)
++            {
++                caught_ = true;
++                value_source_ = Source::INTERNAL;
++            }
++            else
++            {
++                pickup_blocked = true;
++            }
++        }
++        if (!pickup_blocked)
++        {
+         if (config_.freeze)
+         {
+             freezer_.DoFreeze(read_value);
+@@ -125,6 +170,7 @@
+             }
+         }
+         UpdateInternalMappedValue();
++        }
+     }
+     // save to memory if needed
+     if (UseMemory())
+@@ -170,6 +216,8 @@
+ void FancyPot::ClearMidi()
+ {
+     value_source_ = Source::INTERNAL;
++    caught_ = false;
++    pickup_prev_raw_ = INT32_MAX;
+     ForceChanged();
+ }
+ 
+@@ -209,6 +257,8 @@
+     }
+     UpdateInternalMappedValue();
+     UpdatePreviousFromCurrent();
++    caught_ = false;
++    pickup_prev_raw_ = INT32_MAX;
+     if (force_changed)
+     {
+         ForceChanged();
+@@ -249,6 +299,8 @@
+                 mapped_values_[Source::MIDI_CC] = map(msg->GetData2(), 0, 128, 0, config_.map_size);
+             }
+             value_source_ = Source::MIDI_CC;
++            caught_ = false;
++            pickup_prev_raw_ = INT32_MAX;
+         }
+     }
+ 
+@@ -269,6 +321,8 @@
+                 mapped_values_[Source::MIDI_NOTES] = offset_note; // Store mapped value
+             }
+             value_source_ = Source::MIDI_NOTES;
++            caught_ = false;
++            pickup_prev_raw_ = INT32_MAX;
+         }
+     }
+ }
+@@ -283,6 +337,8 @@
+             values_[Source::INTERNAL] = mem_to_pot(read_value);
+             UpdatePreviousFromCurrent();
+             UpdateInternalMappedValue();
++            caught_ = false;
++            pickup_prev_raw_ = INT32_MAX;
+         }
+     }
+ }
+diff -ruN a/code/src/common/controls/FancyPot.hpp b/code/src/common/controls/FancyPot.hpp
+--- a/code/src/common/controls/FancyPot.hpp	2026-12-18 00:37:32.805358764 +0000
++++ b/code/src/common/controls/FancyPot.hpp	2026-12-21 00:14:43.143298860 +0000
+@@ -51,6 +51,7 @@
+     static constexpr uint32_t SHIFT_LAYER_TIME = kShiftShortPressTicks; // for shift layer
+     static constexpr uint32_t TWEAK_THRESHOLD = 24;                     // 0.5%;
+     static constexpr uint32_t MOVE_THRESHOLD = 409;                     // 10%
++    static constexpr uint32_t PICKUP_WINDOW = 80;                       // ~2% catch window for pickup mode
+     static constexpr uint32_t NO_MAPPING = 0;                           // Don't map by default, use 0 for no mapping
+ 
+     /**
+@@ -260,6 +261,15 @@
+         return (config_.layer == Hardware::Layer::SHIFT) ? SHIFT_LAYER_TIME : DEFAULT_LAYER_TIME;
+     }
+ 
++    /// Pickup (catch) mode on all performance layers (SETTINGS layers keep direct selection).
++    inline bool UsesPickup() const
++    {
++        return config_.layer == Hardware::Layer::NORMAL ||
++               config_.layer == Hardware::Layer::SHIFT ||
++               config_.layer == Hardware::Layer::MODE ||
++               config_.layer == Hardware::Layer::SHIFT_MODE;
++    }
++
+     /**
+      * @brief Updates the mapped value from the internal value
+      */
+@@ -287,6 +297,10 @@
+ 
+     int32_t prev_internal_map_sticky_value_ = INT32_MAX;
+ 
++    // Pickup (catch) state: hold stored value until physical pot reaches or crosses it
++    bool caught_ = false;
++    int32_t pickup_prev_raw_ = INT32_MAX;
++
+     // Freezing after some time
+     AutoFreeze<int32_t> freezer_;
+ };

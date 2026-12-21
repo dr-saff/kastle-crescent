@@ -117,6 +117,12 @@ is kept as a patch file applied to the vendored SDK.
 input (shades are set from the panel only). `RESET` is FEEDBACK's CV input (SDK patch 0003 stops it resetting the
 LFO). `PARAM_2` (`LFO MOD`) is PITCH/TUNE's CV input (SDK patch 0005 disconnects it from `lfo_mod_`).
 
+**Knob pickup (catch) mode [D]:** all knobs across `NORMAL`, `SHIFT`, `MODE`, and `SHIFT+MODE` (both effect
+parameters and stock Kastle controls like tempo, rhythm, LFO, and input/output gain) use **pickup mode** instead of
+jumping (SDK patch 0006). After switching layers, booting, loading from memory, or receiving MIDI CC, turning a knob
+holds its stored value until the physical pot reaches (within ~2 %) or crosses that value. `SETTINGS` layers keep
+direct selection.
+
 ## 4. LEDs and colours
 
 Three WS2812 RGB LEDs. LED 1 = effect colour at the current shade; LED 2/3 keep FX Wizard's roles (LFO / tempo).
